@@ -1,0 +1,215 @@
+// Kanha (AI) appointment requests (15 Dec 2026, Dr. Yadav).
+//
+// The AiSensy AI agent's Lead Qualification skill collects a new patient's
+// details on WhatsApp and calls "Push to CRM" with them. AiSensy's dashboard
+// points that push at this function. Every push becomes one row in
+// public.ai_bot_requests (migration 0116), shown on the Leads page, where
+// staff call the patient, fix the real time and press "Pakka karo".
+//
+// SENDS NOTHING. Deliberately NOT external-lead-webhook: that one sends a
+// welcome WhatsApp to every new lead, and this patient is already talking
+// to the bot. The lead row gets last_inbound_at so lead-touch-sequencer
+// never nudges it either.
+//
+// AUTH: static shared secret in the AI_BOT_WEBHOOK_SECRET edge function
+// secret (a one-time Supabase Dashboard step, same as the other webhooks).
+// Accepted as header x-bot-secret, query ?key=, or body.secret, because it
+// was not known which of these AiSensy's push can set. Fail-closed when
+// the secret is unset. verify_jwt is off: AiSensy is not a signed-in user.
+//
+// PAYLOAD: the shape of AiSensy's push body was not documented when this
+// was written, so fields are found by key name anywhere in the JSON
+// (keys are the attribute names set on the skill's questions:
+// health_concern, patient_for, since_when, treatment_tried, visit_mode,
+// city, preferred_slot, patient_name, patient_mobile). The whole body is
+// kept in raw_payload so the mapping can be checked against the first
+// real push.
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const MAX_PER_MINUTE = 30;
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// First non-empty string value whose key (case-insensitive) is one of
+// `keys`, searching the whole object breadth-first. Also understands
+// [{ key/name/label, value }] attribute lists.
+function findValue(root: unknown, keys: string[]): string | null {
+  const wanted = new Set(keys.map((k) => k.toLowerCase()));
+  const queue: unknown[] = [root];
+  let guard = 0;
+  while (queue.length && guard++ < 5000) {
+    const node = queue.shift();
+    if (Array.isArray(node)) { queue.push(...node); continue; }
+    if (!node || typeof node !== "object") continue;
+    const obj = node as Record<string, unknown>;
+    const label = obj.key ?? obj.name ?? obj.label ?? obj.attribute;
+    if (typeof label === "string" && wanted.has(label.toLowerCase()) && obj.value != null && typeof obj.value !== "object") {
+      const v = String(obj.value).trim();
+      if (v) return v;
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (wanted.has(k.toLowerCase()) && v != null && typeof v !== "object") {
+        const s = String(v).trim();
+        if (s) return s;
+      }
+    }
+    for (const v of Object.values(obj)) if (v && typeof v === "object") queue.push(v);
+  }
+  return null;
+}
+
+function tenDigits(v: string | null): string | null {
+  if (!v) return null;
+  const d = v.replace(/\D/g, "");
+  if (d.length < 10) return null;
+  return d.slice(-10);
+}
+
+const cut = (v: string | null, n = 500) => (v == null ? null : v.slice(0, n));
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "POST only" }), { status: 405 });
+  }
+  try {
+    const rawText = await req.text();
+    let body: Record<string, unknown> = {};
+    try { body = rawText ? JSON.parse(rawText) : {}; } catch { return new Response(JSON.stringify({ error: "JSON body required" }), { status: 400 }); }
+
+    const expected = Deno.env.get("AI_BOT_WEBHOOK_SECRET") ?? "";
+    if (!expected) {
+      return new Response(JSON.stringify({ error: "Webhook not configured — AI_BOT_WEBHOOK_SECRET missing" }), { status: 401 });
+    }
+    const got = req.headers.get("x-bot-secret") ?? new URL(req.url).searchParams.get("key") ?? String(body.secret ?? "");
+    if (!constantTimeEqual(got, expected)) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+    }
+    delete body.secret;
+
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+    await db.from("webhook_hits").insert({ source: "ai_bot" });
+    await db.from("webhook_hits").delete().eq("source", "ai_bot").lt("created_at", new Date(Date.now() - 10 * 60_000).toISOString());
+    const { count } = await db.from("webhook_hits").select("id", { count: "exact", head: true })
+      .eq("source", "ai_bot").gte("created_at", new Date(Date.now() - 60_000).toISOString());
+    if ((count ?? 0) > MAX_PER_MINUTE) {
+      return new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429 });
+    }
+
+    const f = {
+      patient_name: findValue(body, ["patient_name"]) ?? findValue(body, ["name", "userName", "user_name", "contactName", "fullName"]),
+      patient_mobile: findValue(body, ["patient_mobile"]),
+      health_concern: findValue(body, ["health_concern"]),
+      patient_for: findValue(body, ["patient_for"]),
+      since_when: findValue(body, ["since_when"]),
+      treatment_tried: findValue(body, ["treatment_tried"]),
+      visit_mode: findValue(body, ["visit_mode"]),
+      city: findValue(body, ["city"]),
+      preferred_slot: findValue(body, ["preferred_slot"]),
+      summary: findValue(body, ["summary", "lead_summary", "requirement", "need"]),
+    };
+    const waPhone = tenDigits(findValue(body, ["phone", "phoneNumber", "phone_number", "mobile", "wa_id", "whatsapp", "waId", "contactPhone", "from"]));
+    // "Yahi number" or no digits -> the WhatsApp number itself.
+    const callMobile = tenDigits(f.patient_mobile) ?? waPhone;
+
+    let patientId: string | null = null;
+    if (callMobile) {
+      const { data: p } = await db.from("patients").select("id").eq("mobile", callMobile).eq("mobile_country_code", "+91").limit(1).maybeSingle();
+      patientId = p?.id ?? null;
+    }
+
+    const saar = [
+      f.health_concern && `Takleef: ${f.health_concern}`,
+      f.patient_for && `Kiske liye: ${f.patient_for}`,
+      f.since_when && `Kab se: ${f.since_when}`,
+      f.treatment_tried && `Ilaj liya: ${f.treatment_tried}`,
+      f.visit_mode && `Milna: ${f.visit_mode}`,
+      f.city && `Shahar: ${f.city}`,
+      f.preferred_slot && `Pasand ka samay: ${f.preferred_slot}`,
+    ].filter(Boolean).join(" · ");
+
+    let leadId: string | null = null;
+    if (!patientId && callMobile) {
+      const nowIso = new Date().toISOString();
+      const { data: existing } = await db.from("leads").select("id").eq("mobile", callMobile).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (existing) {
+        leadId = existing.id;
+        await db.from("leads").update({
+          last_inbound_at: nowIso,
+          last_inbound_text: cut(`Kanha (AI): ${saar}`),
+          inbound_flag: "BOOKING_INTENT",
+          lead_quality: "HOT",
+        }).eq("id", existing.id);
+      } else {
+        const { data: created } = await db.from("leads").insert({
+          name: cut(f.patient_name, 120) ?? "WhatsApp patient",
+          mobile: callMobile,
+          city: cut(f.city, 120),
+          lead_source: "WHATSAPP",
+          status: "NEW",
+          lead_quality: "HOT",
+          notes: cut(`Kanha (AI) se: ${saar}`, 1000),
+          last_inbound_at: nowIso,
+          last_inbound_text: cut(`Kanha (AI): ${saar}`),
+          inbound_flag: "BOOKING_INTENT",
+          auto_touch_count: 1,
+        }).select("id").maybeSingle();
+        leadId = created?.id ?? null;
+      }
+      if (leadId) {
+        await db.from("interactions").insert({ lead_id: leadId, type: "whatsapp", summary: cut(`Kanha (AI) appointment request — ${saar}`, 1000), created_by: "Kanha (AI)" });
+      }
+    } else if (patientId) {
+      await db.from("interactions").insert({ patient_id: patientId, type: "whatsapp", summary: cut(`Kanha (AI) appointment request — ${saar}`, 1000), created_by: "Kanha (AI)" });
+    }
+
+    const row = {
+      wa_phone: waPhone,
+      patient_name: cut(f.patient_name, 120),
+      patient_mobile: cut(f.patient_mobile, 60),
+      health_concern: cut(f.health_concern),
+      patient_for: cut(f.patient_for, 120),
+      since_when: cut(f.since_when, 120),
+      treatment_tried: cut(f.treatment_tried, 200),
+      visit_mode: cut(f.visit_mode, 120),
+      city: cut(f.city, 120),
+      preferred_slot: cut(f.preferred_slot, 200),
+      summary: cut(f.summary, 1000),
+      raw_payload: body,
+      lead_id: leadId,
+      patient_id: patientId,
+      updated_at: new Date().toISOString(),
+    };
+
+    // A second push for the same chat while the first is still open
+    // (patient changed the time, added a detail) updates that row instead
+    // of making staff handle two cards.
+    let requestId: string | null = null;
+    if (waPhone) {
+      const { data: open } = await db.from("ai_bot_requests").select("id")
+        .eq("wa_phone", waPhone).eq("status", "NEW")
+        .gte("received_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
+        .order("received_at", { ascending: false }).limit(1).maybeSingle();
+      if (open) {
+        const keep = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+        await db.from("ai_bot_requests").update(keep).eq("id", open.id);
+        requestId = open.id;
+      }
+    }
+    if (!requestId) {
+      const { data: ins, error } = await db.from("ai_bot_requests").insert(row).select("id").maybeSingle();
+      if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+      requestId = ins?.id ?? null;
+    }
+
+    return new Response(JSON.stringify({ success: true, requestId, leadId, patientId }), { headers: { "Content-Type": "application/json" } });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: String(e) }), { status: 500 });
+  }
+});

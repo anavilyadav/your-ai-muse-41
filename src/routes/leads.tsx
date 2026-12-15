@@ -5,6 +5,7 @@ import { MessageCircle, PhoneCall, UserPlus, Search, X, History, BellOff, Plus, 
 import { MobileShell } from "@/components/yhc/MobileShell";
 import { AuthGate, LoadingBlock, EmptyBlock, ErrorBlock } from "@/components/yhc/AuthGate";
 import { InteractionHistoryModal } from "@/components/yhc/InteractionHistoryModal";
+import { AiBotRequests } from "@/components/yhc/AiBotRequests";
 import { cn } from "@/lib/utils";
 import {
   fetchLeads, fetchLeadStats, fetchLeadSourceStats, searchLeads,
@@ -315,6 +316,7 @@ function LeadsPage() {
           ⚠️ WhatsApp abhi OFF hai (Owner → WhatsApp se) — "Auto-sequence" waali lines sirf track kar rahi hain ki kaunsa touch due hai, koi message actually nahi ja raha.
         </div>
       )}
+      <AiBotRequests />
       <div className="grid grid-cols-3 gap-2 mt-2">
         <StatCard
           label="Total Enquiries"

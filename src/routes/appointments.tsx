@@ -123,24 +123,28 @@ export function NewAppointmentModal({
   onAdded,
   initialType = "FOLLOWUP",
   initialPatient,
+  initialLead,
 }: {
   onClose: () => void;
-  onAdded: (info?: { date: string; time: string }) => void;
+  onAdded: (info?: { date: string; time: string; id?: string; branch?: string }) => void;
   initialType?: ApptType;
   initialPatient?: { id: string; name: string; mobile?: string | null; branch?: string | null; wa_consent?: boolean | null };
+  // Kanha (AI) request (15 Dec 2026): a lead who is not a patient yet —
+  // prefill name, mobile, branch and reason; no patient link, no reminder.
+  initialLead?: { name: string; mobile?: string | null; branch?: string | null; reason?: string | null };
 }) {
   const role = useEffectiveRole();
   const isOwner = role === "OWNER";
-  const [name, setName] = useState(initialPatient?.name ?? "");
-  const [mobile, setMobile] = useState(initialPatient?.mobile ?? "");
+  const [name, setName] = useState(initialPatient?.name ?? initialLead?.name ?? "");
+  const [mobile, setMobile] = useState(initialPatient?.mobile ?? initialLead?.mobile ?? "");
   const [patientId, setPatientId] = useState<string | undefined>(initialPatient?.id);
   const [waConsent, setWaConsent] = useState(!!initialPatient?.wa_consent);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [date, setDate] = useState(today());
   const [time, setTime] = useState("");
   const [type, setType] = useState<ApptType>(initialType);
-  const [branch, setBranch] = useState<ApptBranch>((normalizeBranchKey(initialPatient?.branch) || "BAJAJ_NAGAR") as ApptBranch);
-  const [reason, setReason] = useState("");
+  const [branch, setBranch] = useState<ApptBranch>((normalizeBranchKey(initialPatient?.branch ?? initialLead?.branch) || "BAJAJ_NAGAR") as ApptBranch);
+  const [reason, setReason] = useState(initialLead?.reason ?? "");
   const [saving, setSaving] = useState(false);
 
   const debouncedName = useDebouncedValue(name, 300);
@@ -183,7 +187,7 @@ export function NewAppointmentModal({
       // WhatsApp message didn't go out, not a reason to undo the booking.
       if (!waRes.success) toast.warning("Appointment ban gaya, par WhatsApp reminder nahi bheja ja saka");
     }
-    onAdded({ date, time });
+    onAdded({ date, time, id: res.data?.id, branch });
     onClose();
   };
 
@@ -261,6 +265,11 @@ export function NewAppointmentModal({
               {apptTypeLabel(type)} slot {time && <span className="normal-case font-semibold text-primary">— {time} selected</span>}
             </div>
             <SlotPicker date={date} branch={branch} type={type} value={time} onChange={setTime} isOwner={isOwner} />
+            {type === "NEW" && (
+              <div className={cn("text-[11px] mt-1", time && time >= "17:00" ? "text-destructive font-semibold" : "text-muted-foreground")}>
+                New case (case history) aam taur par sham 5 baje se pehle. 5 ke baad sirf exception me.
+              </div>
+            )}
             {!isOwner && (
               <div className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
                 <Star className="h-2.5 w-2.5" /> VIP-reserved slots sirf Owner book kar sakta hai

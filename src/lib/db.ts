@@ -4211,6 +4211,95 @@ export async function fetchAppointments(date?: string): Promise<{ rows: any[]; t
   return { rows: truncated ? rows.slice(0, LIMIT) : rows, truncated };
 }
 
+// ── Kanha (AI) appointment requests (15 Dec 2026, migration 0116) ──
+// The AiSensy bot takes a patient's details and a PREFERRED time; the
+// ai-bot-lead-webhook edge function writes one row per chat. Staff call,
+// fix the real time ("Pakka karo" creates a NEW appointment), move it
+// later, or cancel. Nothing here sends a WhatsApp.
+export interface AiBotRequest {
+  id: string;
+  received_at: string;
+  updated_at: string;
+  wa_phone: string | null;
+  patient_name: string | null;
+  patient_mobile: string | null;
+  health_concern: string | null;
+  patient_for: string | null;
+  since_when: string | null;
+  treatment_tried: string | null;
+  visit_mode: string | null;
+  city: string | null;
+  preferred_slot: string | null;
+  summary: string | null;
+  lead_id: string | null;
+  patient_id: string | null;
+  status: "NEW" | "CONFIRMED" | "CANCELLED";
+  appointment_id: string | null;
+  staff_note: string | null;
+  handled_by: string | null;
+  handled_at: string | null;
+}
+
+const AI_REQ_COLS =
+  "id, received_at, updated_at, wa_phone, patient_name, patient_mobile, health_concern, patient_for, since_when, treatment_tried, visit_mode, city, preferred_slot, summary, lead_id, patient_id, status, appointment_id, staff_note, handled_by, handled_at";
+
+/** Open requests first (oldest waiting on top), then the last 7 days of handled ones. */
+export async function fetchAiBotRequests(): Promise<AiBotRequest[]> {
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const [open, done] = await Promise.all([
+    supabase.from("ai_bot_requests").select(AI_REQ_COLS).eq("status", "NEW").order("received_at", { ascending: true }).limit(200),
+    supabase.from("ai_bot_requests").select(AI_REQ_COLS).neq("status", "NEW").gte("handled_at", weekAgo).order("handled_at", { ascending: false }).limit(50),
+  ]);
+  if (open.error) throw new Error(open.error.message);
+  if (done.error) throw new Error(done.error.message);
+  return [...(open.data ?? []), ...(done.data ?? [])] as AiBotRequest[];
+}
+
+/** The number staff should call: the one the patient gave, else the WhatsApp number. */
+export function aiRequestCallMobile(r: Pick<AiBotRequest, "patient_mobile" | "wa_phone">): string | null {
+  const d = (r.patient_mobile ?? "").replace(/\D/g, "");
+  if (d.length >= 10) return d.slice(-10);
+  return r.wa_phone;
+}
+
+export async function confirmAiBotRequest(
+  req: Pick<AiBotRequest, "id" | "lead_id">,
+  input: { appointmentId: string; staffName?: string | null; note?: string | null },
+) {
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from("ai_bot_requests").update({
+    status: "CONFIRMED",
+    appointment_id: input.appointmentId,
+    staff_note: input.note?.trim() || null,
+    handled_by: input.staffName ?? null,
+    handled_at: nowIso,
+    updated_at: nowIso,
+  }).eq("id", req.id);
+  if (error) return { success: false, error: error.message };
+  if (req.lead_id) {
+    await supabase.from("leads").update({ status: "APPOINTMENT_FIXED", inbound_flag: null }).eq("id", req.lead_id);
+  }
+  return { success: true, error: null };
+}
+
+export async function cancelAiBotRequest(id: string, input: { staffName?: string | null; note?: string | null }) {
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from("ai_bot_requests").update({
+    status: "CANCELLED",
+    staff_note: input.note?.trim() || null,
+    handled_by: input.staffName ?? null,
+    handled_at: nowIso,
+    updated_at: nowIso,
+  }).eq("id", id);
+  return { success: !error, error: error?.message ?? null };
+}
+
+export async function fetchAppointmentById(id: string) {
+  const { data, error } = await supabase.from("appointments").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export async function createAppointment(input: NewAppointmentInput) {
   const { data, error } = await supabase
     .from("appointments")
