@@ -17,13 +17,12 @@
 // was not known which of these AiSensy's push can set. Fail-closed when
 // the secret is unset. verify_jwt is off: AiSensy is not a signed-in user.
 //
-// PAYLOAD: the shape of AiSensy's push body was not documented when this
-// was written, so fields are found by key name anywhere in the JSON
-// (keys are the attribute names set on the skill's questions:
+// PAYLOAD: fields are found by key name anywhere in the JSON (keys are the
+// attribute names set on the skill's questions). First real push, 15 Dec
+// 2026, was flat: { name, phone, city, lead_stage, lead_qual_score,
 // health_concern, patient_for, since_when, treatment_tried, visit_mode,
-// city, preferred_slot, patient_name, patient_mobile). The whole body is
-// kept in raw_payload so the mapping can be checked against the first
-// real push.
+// preferred_slot }. The whole body is kept in raw_payload. NOTE: the
+// Agent Studio sandbox test panel also pushes here for real.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -91,6 +90,13 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
     }
     delete body.secret;
+
+    // AiSensy's "test webhook" button sends { test: true, name: "Test Lead",
+    // phone: "919999999999", ... } (seen 15 Dec 2026). Answer it without
+    // touching leads or requests.
+    if (body.test === true) {
+      return new Response(JSON.stringify({ success: true, skipped: "aisensy test push" }), { headers: { "Content-Type": "application/json" } });
+    }
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
