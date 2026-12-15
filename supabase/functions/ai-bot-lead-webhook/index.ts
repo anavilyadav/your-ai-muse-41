@@ -6,7 +6,7 @@
 // public.ai_bot_requests (migration 0116), shown on the Leads page, where
 // staff call the patient, fix the real time and press "Pakka karo".
 //
-// SENDS NOTHING. Deliberately NOT external-lead-webhook: that one sends a
+// SENDS NOTHING TO THE PATIENT. Deliberately NOT external-lead-webhook: that one sends a
 // welcome WhatsApp to every new lead, and this patient is already talking
 // to the bot. The lead row gets last_inbound_at so lead-touch-sequencer
 // never nudges it either.
@@ -16,6 +16,14 @@
 // Accepted as header x-bot-secret, query ?key=, or body.secret, because it
 // was not known which of these AiSensy's push can set. Fail-closed when
 // the secret is unset. verify_jwt is off: AiSensy is not a signed-in user.
+//
+// STAFF ALERT (15 Dec 2026): when a NEW request is saved, and when the
+// AiSensy Human Handoff webhook calls this function with ?kind=handoff,
+// every number in settings.ai_bot_staff_alert_numbers gets the approved
+// utility template yhc_staff_alert through the YHC_STAFF_ALERT API
+// campaign: "YHC alert: {{1}}. Patient: {{2}}. Details: {{3}}. ...".
+// These go to clinic staff, not patients, so the patient WhatsApp switches
+// (whatsapp_controls) do not apply; every attempt is logged in whatsapp_log.
 //
 // PAYLOAD: fields are found by key name anywhere in the JSON (keys are the
 // attribute names set on the skill's questions). First real push, 15 Dec
@@ -72,6 +80,49 @@ function tenDigits(v: string | null): string | null {
 
 const cut = (v: string | null, n = 500) => (v == null ? null : v.slice(0, n));
 
+// WhatsApp template parameters may not hold new lines, tabs or long runs
+// of spaces.
+const param = (v: string | null | undefined, n = 180) =>
+  (v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, n) || "-";
+
+async function sendStaffAlert(db: any, what: string, who: string, details: string) {
+  const apiKey = Deno.env.get("AISENSY_API_KEY");
+  const { data: row } = await db.from("settings").select("value").eq("key", "ai_bot_staff_alert_numbers").maybeSingle();
+  const numbers = String(row?.value ?? "").split(/[,\s]+/).map((n) => n.replace(/\D/g, "").slice(-10)).filter((n) => n.length === 10);
+  for (const n of [...new Set(numbers)]) {
+    const destination = `91${n}`;
+    if (!apiKey) {
+      await db.from("whatsapp_log").insert({ patient_id: null, campaign_name: "YHC_STAFF_ALERT", destination, status: "failed", error_message: "AISENSY_API_KEY not configured" });
+      continue;
+    }
+    try {
+      const res = await fetch("https://backend.aisensy.com/campaign/t1/api/v2", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          apiKey,
+          campaignName: "YHC_STAFF_ALERT",
+          destination,
+          userName: "YHC Staff",
+          source: "YHC-OS",
+          templateParams: [param(what, 80), param(who, 120), param(details, 300)],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      await db.from("whatsapp_log").insert({
+        patient_id: null,
+        campaign_name: "YHC_STAFF_ALERT",
+        destination,
+        status: res.ok ? "sent" : "failed",
+        error_message: res.ok ? null : (data?.message ?? "AiSensy send failed"),
+        provider_response: data,
+      });
+    } catch (e) {
+      await db.from("whatsapp_log").insert({ patient_id: null, campaign_name: "YHC_STAFF_ALERT", destination, status: "failed", error_message: String(e) });
+    }
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "POST only" }), { status: 405 });
@@ -106,6 +157,19 @@ Deno.serve(async (req) => {
       .eq("source", "ai_bot").gte("created_at", new Date(Date.now() - 60_000).toISOString());
     if ((count ?? 0) > MAX_PER_MINUTE) {
       return new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429 });
+    }
+
+    // Human Handoff webhook (AiSensy Agent Studio -> Human Handoff ->
+    // Webhook, URL with &kind=handoff): only alert staff and flag the lead.
+    if (new URL(req.url).searchParams.get("kind") === "handoff") {
+      const phone = tenDigits(findValue(body, ["phone", "phoneNumber", "phone_number", "mobile", "wa_id", "waId", "from", "destination"]));
+      const name = findValue(body, ["name", "userName", "user_name", "contactName", "fullName"]);
+      const why = findValue(body, ["summary", "reason", "handoff_reason", "message", "lastMessage", "last_message", "text", "query"]);
+      if (phone) {
+        await db.from("leads").update({ inbound_flag: "NEEDS_HUMAN", last_inbound_at: new Date().toISOString(), last_inbound_text: cut(`Kanha (AI) handoff: ${why ?? ""}`) }).eq("mobile", phone);
+      }
+      await sendStaffAlert(db, "Patient staff se baat chahta hai (AiSensy Live Chat me Requesting)", `${name ?? "Patient"} (${phone ?? "number nahi mila"})`, why ?? "Chat kholkar dekhein");
+      return new Response(JSON.stringify({ success: true, kind: "handoff" }), { headers: { "Content-Type": "application/json" } });
     }
 
     const f = {
@@ -212,6 +276,12 @@ Deno.serve(async (req) => {
       const { data: ins, error } = await db.from("ai_bot_requests").insert(row).select("id").maybeSingle();
       if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
       requestId = ins?.id ?? null;
+      await sendStaffAlert(
+        db,
+        "Naya appointment request (Kanha AI), call karein",
+        `${f.patient_name ?? "Patient"} (${callMobile ?? "number nahi"})`,
+        [f.health_concern, f.visit_mode, f.preferred_slot && `pasand ${f.preferred_slot}`].filter(Boolean).join(", ") || "Leads page dekhein",
+      );
     }
 
     return new Response(JSON.stringify({ success: true, requestId, leadId, patientId }), { headers: { "Content-Type": "application/json" } });
