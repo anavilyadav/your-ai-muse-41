@@ -166,6 +166,39 @@ describe("generateFollowupSchedule — atomic path", () => {
     ]);
   });
 
+  it("with no next-visit date, uses the Rx course length instead of 30 days (FU-024)", async () => {
+    const m = setup({
+      rpc: { reschedule_followups_atomic: { error: null } },
+      table: {
+        followup_touchpoints: { data: [], error: null },
+        prescriptions: {
+          data: [
+            { duration_days: 7, start_offset_days: 0, is_slx: false },
+            { duration_days: 5, start_offset_days: 0, is_slx: false },
+            { duration_days: 30, start_offset_days: 0, is_slx: true },
+          ],
+          error: null,
+        },
+      },
+    });
+    const { generateFollowupSchedule } = await import("./db");
+    await generateFollowupSchedule("p-1", "v-1", null);
+    expect(rescheduleArgs(m)?.p_rows[0].due_date).toBe("2026-09-02");
+  });
+
+  it("an explicit next-visit date still wins over the Rx course", async () => {
+    const m = setup({
+      rpc: { reschedule_followups_atomic: { error: null } },
+      table: {
+        followup_touchpoints: { data: [], error: null },
+        prescriptions: { data: [{ duration_days: 7, start_offset_days: 0, is_slx: false }], error: null },
+      },
+    });
+    const { generateFollowupSchedule } = await import("./db");
+    await generateFollowupSchedule("p-1", "v-1", "2026-09-25");
+    expect(rescheduleArgs(m)?.p_rows[0].due_date).toBe("2026-09-25");
+  });
+
   it("still produces a DEFAULT row when the rules table itself errors out", async () => {
     const m = setup({
       rpc: { reschedule_followups_atomic: { error: null } },

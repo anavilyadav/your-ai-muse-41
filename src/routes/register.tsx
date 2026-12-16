@@ -36,6 +36,8 @@ registerSubmitter("register", async (payload: any) => {
   }
 });
 
+const DEFAULT_REGISTRATION_PAYMENT_MODE = "UPI";
+
 export const Route = createFileRoute("/register")({
   // Prefill from Appointments' "Arrived" hand-off (24 Sep 2026) — a
   // walk-up appointment booked before the patient existed as a real
@@ -226,7 +228,10 @@ function RegisterPage() {
   const standardAmount = f.caseChannel === "ONLINE" ? fees.ONLINE : fees.REGISTRATION;
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentAmountTouched, setPaymentAmountTouched] = useState(false);
-  const [paymentMode, setPaymentMode] = useState("CASH");
+  // Default UPI, not Cash (Dr. Yadav, 16 Dec 2026, QA REG-022): most
+  // registrations are paid in advance online, and a payer often pays for
+  // someone else. Staff can still pick Cash/Card/Paytm from the list.
+  const [paymentMode, setPaymentMode] = useState(DEFAULT_REGISTRATION_PAYMENT_MODE);
   const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState(() => crypto.randomUUID());
   // #14 offline register — reused across every retry of this same
   // submission (including an offline-queue replay), so register_
@@ -618,7 +623,7 @@ function RegisterPage() {
                 setMobileMatches([]);
                 setPaymentAmount("");
                 setPaymentAmountTouched(false);
-                setPaymentMode("CASH");
+                setPaymentMode(DEFAULT_REGISTRATION_PAYMENT_MODE);
                 setPaymentIdempotencyKey(crypto.randomUUID());
                 onPhotoChange(null);
               }}
@@ -1068,7 +1073,7 @@ function RegisterPage() {
               onChange={(e) => setPaymentMode(e.target.value)}
               className="w-28 shrink-0 rounded-lg bg-surface border border-input px-2 py-2.5 text-sm"
             >
-              {paymentModes.length === 0 && <option value="CASH">Cash</option>}
+              {paymentModes.length === 0 && <option value="UPI">UPI</option>}
               {paymentModes.map((m) => (
                 <option key={m.code} value={m.code}>{m.label}</option>
               ))}

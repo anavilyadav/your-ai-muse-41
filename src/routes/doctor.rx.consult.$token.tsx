@@ -284,23 +284,26 @@ function RxWrite() {
         is_slx: false,
         start_offset_days: offset,
       });
-      if (slxOn) {
-        // SLX shows as just "SLX" now (item E) — which real medicine it
-        // pairs with goes in remarks instead of being stuffed into the
-        // name, so it no longer reads like a second fake medicine on the
-        // pharmacy/patient-history screens.
-        finalRows.push({
-          medicine_name: "SLX",
-          potency: "—",
-          dose: "1 Globule",
-          frequency: "TDS",
-          duration_days: days,
-          is_slx: true,
-          start_offset_days: offset,
-          remarks: `For ${r.medicine_name.trim()}`,
-        });
-      }
       if (sequenced) cursor += days;
+    }
+    // ONE SLX per prescription (Dr. Yadav, 16 Dec 2026, QA RX-025): "SLX har
+    // patient ke saath jayegi lekin 3 dawai 3 SLX nahi". It used to add an
+    // SLX row after every medicine, so pharmacy packed 3 SLX bottles for a
+    // 3-medicine Rx. It runs for the whole course (longest medicine, or the
+    // full sequenced run). The name stays just "SLX"; remarks say which
+    // medicines it goes with.
+    if (slxOn && finalRows.length > 0) {
+      const courseDays = sequenced ? cursor : Math.max(...finalRows.map((r) => r.duration_days ?? 0));
+      finalRows.push({
+        medicine_name: "SLX",
+        potency: "—",
+        dose: "1 Globule",
+        frequency: "TDS",
+        duration_days: courseDays,
+        is_slx: true,
+        start_offset_days: 0,
+        remarks: `For ${finalRows.map((r) => r.medicine_name).join(", ")}`,
+      });
     }
     return finalRows;
   };

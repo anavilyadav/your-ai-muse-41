@@ -1848,16 +1848,40 @@ export async function deleteFollowupTouchpoint(id: string) {
 }
 
 // Generates every reminder row for one visit's next-visit date, based on
-// whichever bracket its gap falls into. Falls back to a single 7-day
-// reminder if no rule matches or next_visit_date wasn't set — a patient
+// whichever bracket its gap falls into. With no next_visit_date the due
+// date comes from the Rx course length (rxCourseDays), else 30 days; a
+// single DEFAULT reminder is used if no rule matches — a patient
 // must never end up with zero follow-up just because the rules table is
 // empty or mid-edit.
+// When the doctor left no next-visit date, the medicine itself says when
+// the patient runs out: the latest (start offset + duration) among the
+// visit's real medicines (SLX excluded). QA FU-024, 16 Dec 2026: a 7-day
+// Rx with no next-visit date used to be treated as a 1-month plan.
+// Best-effort: any read problem returns null and the 30-day default applies.
+export async function rxCourseDays(visitId: string): Promise<number | null> {
+  try {
+    const { data, error } = await supabase
+      .from("prescriptions")
+      .select("duration_days,start_offset_days,is_slx")
+      .eq("visit_id", visitId);
+    if (error || !Array.isArray(data)) return null;
+    const ends = data
+      .filter((r: any) => !r.is_slx)
+      .map((r: any) => Number(r.start_offset_days ?? 0) + Number(r.duration_days ?? 0))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    return ends.length ? Math.max(...ends) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateFollowupSchedule(patientId: string, visitId: string, nextVisitDate: string | null): Promise<void> {
   const todayD = new Date(today());
   let dueTarget = nextVisitDate ? new Date(nextVisitDate) : null;
   if (!dueTarget || isNaN(dueTarget.getTime())) {
+    const course = await rxCourseDays(visitId);
     dueTarget = new Date(todayD);
-    dueTarget.setDate(dueTarget.getDate() + 30);
+    dueTarget.setDate(dueTarget.getDate() + (course ?? 30));
   }
   const gapDays = Math.max(0, Math.round((dueTarget.getTime() - todayD.getTime()) / 86_400_000));
 
