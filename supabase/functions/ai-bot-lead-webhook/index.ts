@@ -22,8 +22,12 @@
 // every number in settings.ai_bot_staff_alert_numbers gets the approved
 // utility template yhc_staff_alert through the YHC_STAFF_ALERT API
 // campaign: "YHC alert: {{1}}. Patient: {{2}}. Details: {{3}}. ...".
-// These go to clinic staff, not patients, so the patient WhatsApp switches
-// (whatsapp_controls) do not apply; every attempt is logged in whatsapp_log.
+// These go to clinic staff, not patients. 16 Dec 2026 (Dr. Yadav: "whatsapp
+// abhi kisi ko mat bhejna", WhatsApp is off universally until everything is
+// final and tested): staff alerts now ALSO obey the master switch
+// whatsapp_controls.masterEnabled. When it is off (or unreadable) nothing is
+// sent; a "skipped_disabled" row goes to whatsapp_log so it is visible.
+// Module switches (patient campaigns) still do not apply to staff alerts.
 //
 // PAYLOAD: fields are found by key name anywhere in the JSON (keys are the
 // attribute names set on the skill's questions). First real push, 15 Dec
@@ -85,12 +89,28 @@ const cut = (v: string | null, n = 500) => (v == null ? null : v.slice(0, n));
 const param = (v: string | null | undefined, n = 180) =>
   (v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, n) || "-";
 
+// Fail closed: any read problem counts as "off".
+async function whatsappMasterOn(db: any): Promise<boolean> {
+  const { data, error } = await db.from("settings").select("value").eq("key", "whatsapp_controls").maybeSingle();
+  if (error || !data?.value) return false;
+  try {
+    return JSON.parse(data.value)?.masterEnabled === true;
+  } catch {
+    return false;
+  }
+}
+
 async function sendStaffAlert(db: any, what: string, who: string, details: string) {
   const apiKey = Deno.env.get("AISENSY_API_KEY");
   const { data: row } = await db.from("settings").select("value").eq("key", "ai_bot_staff_alert_numbers").maybeSingle();
   const numbers = String(row?.value ?? "").split(/[,\s]+/).map((n) => n.replace(/\D/g, "").slice(-10)).filter((n) => n.length === 10);
+  const masterOn = await whatsappMasterOn(db);
   for (const n of [...new Set(numbers)]) {
     const destination = `91${n}`;
+    if (!masterOn) {
+      await db.from("whatsapp_log").insert({ patient_id: null, campaign_name: "YHC_STAFF_ALERT", destination, status: "skipped_disabled", error_message: "WhatsApp master switch OFF — staff alert not sent" });
+      continue;
+    }
     if (!apiKey) {
       await db.from("whatsapp_log").insert({ patient_id: null, campaign_name: "YHC_STAFF_ALERT", destination, status: "failed", error_message: "AISENSY_API_KEY not configured" });
       continue;
