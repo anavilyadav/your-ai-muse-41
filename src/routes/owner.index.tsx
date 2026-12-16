@@ -126,9 +126,21 @@ function OwnerDashboard() {
           <div className="mt-3 flex gap-2">
             <Stat v={s?.todayVisits ?? 0} l="Patients" />
             <Stat v={s?.newToday ?? 0} l="New" tone="success" />
-            <Stat v={s?.followupsToday ?? 0} l="Follow-up" />
+            {/* DASH-017: was every pending follow-up due today or earlier
+                (170, all overdue) next to today's counts. Now today's only;
+                the overdue backlog has its own line below. */}
+            <Stat v={s?.followupsDueToday ?? 0} l="Follow-up aaj" />
             <Stat v={mask(inr(s?.monthRevenue ?? 0))} l="This Month" tone="accent" />
           </div>
+
+          {(s?.followupsToday ?? 0) > (s?.followupsDueToday ?? 0) && (
+            <Link
+              to="/follow-up"
+              className="mt-2 block rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 text-[12px] font-semibold text-destructive"
+            >
+              ⚠ {(s?.followupsToday ?? 0) - (s?.followupsDueToday ?? 0)} follow-up overdue (pichhli tareekh ke, abhi bhi pending) — dekho →
+            </Link>
+          )}
 
           <div className="mt-3 rounded-2xl bg-surface border border-border p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">

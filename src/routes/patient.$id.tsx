@@ -17,6 +17,7 @@ import { PatientSortChips, usePatientSort, useSortedPatients } from "@/component
 import { SecureImage, SecurePhotoLightbox } from "@/components/yhc/SecurePhoto";
 import { LogInteractionModal } from "@/components/yhc/LogInteractionModal";
 import { UploadDocumentModal } from "@/components/yhc/UploadDocumentModal";
+import { PhotoTimeline } from "@/components/yhc/PhotoTimeline";
 import { CardChangeChoice } from "@/components/yhc/CardNumberModal";
 import { canonicalCard } from "@/lib/patientSearch";
 import {
@@ -921,8 +922,10 @@ function EditContactModal({
 
 
 export const Route = createFileRoute("/patient/$id")({
-  head: ({ params }) => ({
-    meta: [{ title: `Patient ${params.id} — YHC Jaipur` }],
+  head: () => ({
+    // UI-030: the id is all the route knows here; PatientProfilePage swaps
+    // in the patient's name once loaded. Keep the raw id out of the tab.
+    meta: [{ title: "Patient — YHC Jaipur" }],
   }),
   component: () => (
     <AuthGate allow={["RECP1", "RECP2", "OWNER"]} permKey="patientDetail">
@@ -941,6 +944,9 @@ function PatientProfilePage() {
   const [showAdvance, setShowAdvance] = useState(false);
   const [showOldCards, setShowOldCards] = useState(false);
   const [patient, setPatient] = useState<DBPatient | null>(null);
+  useEffect(() => {
+    if (patient?.name) document.title = `${patient.name} — YHC Jaipur`;
+  }, [patient?.name]);
   const [visits, setVisits] = useState<any[]>([]);
   // The patient's current, not yet finished visit (newest first) — what an
   // advance payment attaches to.
@@ -1402,6 +1408,18 @@ function PatientProfilePage() {
         )}
       </div>
 
+      {/* DOC-026 (QA 16 Dec 2026): case paper photos taken at case taking live
+          on the visit, not in patient_documents, so this profile said "koi
+          document nahi" even when papers existed. Show them here too. */}
+      <div className="mt-5">
+        <PhotoTimeline
+          patientId={id}
+          only="visit"
+          title="Visit photos (case paper, tongue, reports)"
+          emptyText="Kisi visit pe abhi tak photo nahi li gayi."
+        />
+      </div>
+
       {isOwner && (
         <div className="mt-5">
           <h2 className="text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-1 px-1 mb-2">
@@ -1427,7 +1445,7 @@ function PatientProfilePage() {
         </div>
         {documents.length === 0 ? (
           <p className="text-center text-xs text-muted-foreground py-4 rounded-xl bg-surface border border-border">
-            Koi document upload nahi hua. Paper pe likha follow-up ya case note yahan se photo khinch ke upload kar do.
+            Yahan alag se koi document upload nahi hua. Visit pe li gayi case paper / tongue / report photos neeche hain.
           </p>
         ) : (
           <>

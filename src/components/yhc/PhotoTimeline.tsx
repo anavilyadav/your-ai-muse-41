@@ -18,7 +18,18 @@ function fmt(d: string) {
  * prescribing doctor can see how a skin complaint / ulcer / tumour changed
  * visit to visit without hunting through screens. Opens in-app only.
  */
-export function PhotoTimeline({ patientId }: { patientId: string }) {
+export function PhotoTimeline({
+  patientId,
+  only,
+  title = "Photo timeline",
+  emptyText = "Is patient ki koi photo abhi tak nahi.",
+}: {
+  patientId: string;
+  /** Show only visit photos or only uploaded documents (default: both). */
+  only?: PhotoTimelineItem["source"];
+  title?: string;
+  emptyText?: string;
+}) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const { data, isLoading, isError } = useQuery({
     queryKey: ["photo-timeline", patientId],
@@ -27,7 +38,7 @@ export function PhotoTimeline({ patientId }: { patientId: string }) {
     staleTime: 60_000,
   });
 
-  const items: PhotoTimelineItem[] = data ?? [];
+  const items: PhotoTimelineItem[] = (data ?? []).filter((it) => !only || it.source === only);
 
   const groups = items.reduce<Record<string, PhotoTimelineItem[]>>((acc, it) => {
     (acc[it.date] ||= []).push(it);
@@ -38,7 +49,7 @@ export function PhotoTimeline({ patientId }: { patientId: string }) {
   return (
     <div className="rounded-xl bg-surface border border-border p-3">
       <div className="text-[11px] font-bold uppercase text-muted-foreground mb-2 flex items-center gap-1">
-        <Camera className="h-3 w-3" /> Photo timeline
+        <Camera className="h-3 w-3" /> {title}
       </div>
 
       {isLoading ? (
@@ -46,7 +57,7 @@ export function PhotoTimeline({ patientId }: { patientId: string }) {
       ) : isError ? (
         <div className="text-xs text-destructive">Photos load nahi hui — dobara try karein.</div>
       ) : items.length === 0 ? (
-        <div className="text-xs text-muted-foreground">Is patient ki koi photo abhi tak nahi.</div>
+        <div className="text-xs text-muted-foreground">{emptyText}</div>
       ) : (
         <ol className="space-y-3">
           {dates.map((date) => (

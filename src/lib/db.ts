@@ -3823,6 +3823,16 @@ export async function fetchDoctorDashboard() {
 
 // ---------- Owner ----------
 
+async function countFollowupsDueOn(date: string): Promise<number> {
+  const { count, error } = await supabase
+    .from("followups")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "PENDING")
+    .eq("due_date", date);
+  if (error) throw dataLoadError(error);
+  return count ?? 0;
+}
+
 export async function fetchOwnerStats() {
   const t = today();
   const monthStart = t.slice(0, 8) + "01";
@@ -3843,7 +3853,11 @@ export async function fetchOwnerStats() {
       monthRevenue: Number(a.month_revenue ?? 0),
       monthByMode: await labelModeBreakdown(a.by_mode),
       newToday: Number(a.new_today ?? 0),
+      // owner_totals counts every PENDING follow-up due today OR EARLIER
+      // (all the overdue ones too). Kept as-is for anything else reading
+      // it, but the dashboard tile now shows today's alone (QA DASH-017).
       followupsToday: Number(a.followups_today ?? 0),
+      followupsDueToday: await countFollowupsDueOn(t),
     };
   }
   if (!isMissingRpc(aggErr)) throw dataLoadError(aggErr);
@@ -3891,6 +3905,7 @@ export async function fetchOwnerStats() {
     monthByMode,
     newToday: newTodayCount,
     followupsToday: followupsToday.count ?? 0,
+    followupsDueToday: await countFollowupsDueOn(t),
   };
 }
 
