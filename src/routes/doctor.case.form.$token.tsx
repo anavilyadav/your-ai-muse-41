@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { DoctorShell } from "@/components/yhc/DoctorShell";
 import { ChipSelect } from "@/components/yhc/ChipSelect";
 import { AuthGate, LoadingBlock } from "@/components/yhc/AuthGate";
-import { fetchVisitForCaseDR, saveCaseNotes, uploadCasePhoto, resolveDocUrl, isDuplicateCardNumber, savePatientCardNumber } from "@/lib/db";
+import { fetchVisitForCaseDR, saveCaseNotes, uploadCasePhoto, resolveDocUrl, isDuplicateCardNumber, savePatientCardNumber, fetchPatientHistory } from "@/lib/db";
+import { useEffectiveRole } from "@/lib/auth";
 import { Camera, Check, Save, BookOpen, Loader2, Images, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -36,6 +37,7 @@ function PhotoSlot({
   onPick,
   onRemove,
   big,
+  allowGallery,
 }: {
   kind: PhotoKind;
   title: string;
@@ -45,6 +47,9 @@ function PhotoSlot({
   onPick: (files: File[]) => void;
   onRemove: (path: string) => void;
   big?: boolean;
+  /** Dr. Yadav, 16 Dec 2026: Case-DR clicks the photo live, no gallery
+   *  upload. Only the Owner keeps the Gallery button here. */
+  allowGallery?: boolean;
 }) {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -98,10 +103,12 @@ function PhotoSlot({
           <input id={`photo-${kind}-camera`} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
           <Camera className="h-4 w-4" /> {has ? "Aur photo" : "Camera"}
         </label>
-        <label className={cn(btn, "bg-background text-primary border-primary/40")}>
-          <input id={`photo-${kind}-gallery`} type="file" accept="image/*" multiple className="hidden" onChange={pick} />
-          <Images className="h-4 w-4" /> Gallery (kai photo)
-        </label>
+        {allowGallery && (
+          <label className={cn(btn, "bg-background text-primary border-primary/40")}>
+            <input id={`photo-${kind}-gallery`} type="file" accept="image/*" multiple className="hidden" onChange={pick} />
+            <Images className="h-4 w-4" /> Gallery (kai photo)
+          </label>
+        )}
       </div>
     </div>
   );
@@ -150,6 +157,17 @@ function CaseFormPage() {
     queryKey: ["visit", visitId],
     queryFn: () => fetchVisitForCaseDR(visitId),
   });
+  const allowGallery = useEffectiveRole() === "OWNER";
+  // Recase only (Dr. Yadav, 16 Dec 2026): the case-taking doctor sees the
+  // earlier prescriptions when re-taking a case; for a new case they just
+  // take the case and upload the paper.
+  const isRecase = !!(visit as any)?.needs_recase;
+  const { data: pastVisits } = useQuery({
+    queryKey: ["case-dr-past-rx", (visit as any)?.patient_id],
+    queryFn: () => fetchPatientHistory((visit as any).patient_id, 6),
+    enabled: isRecase && !!(visit as any)?.patient_id,
+  });
+  const pastRx = (pastVisits ?? []).filter((v: any) => v.id !== visitId && (v.prescriptions ?? []).some((r: any) => !r.is_slx));
 
   const [cardSeries, setCardSeries] = useState("");
   const [cardRegister, setCardRegister] = useState("");
@@ -434,13 +452,32 @@ function CaseFormPage() {
         )}
       </div>
 
+      {isRecase && (
+        <div className="mt-4 rounded-2xl border border-accent bg-accent/10 p-3">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-accent-foreground mb-1.5">Recase — pichhli dawaiyan</div>
+          {pastRx.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">Pichhli koi dawai app me darj nahi hai.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {pastRx.slice(0, 5).map((v: any) => (
+                <li key={v.id} className="text-[12px]">
+                  <span className="font-bold text-primary">{new Date(v.visit_date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}:</span>{" "}
+                  {(v.prescriptions ?? []).filter((r: any) => !r.is_slx).map((r: any) => `${r.medicine_name} ${r.potency ?? ""}`.trim()).join(", ")}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-2">
         1 — Case paper photo (primary)
       </div>
       <PhotoSlot
         kind="case"
         title="Case paper"
-        hint="Required — kai page ho to sab ki photo lo. Camera se ek-ek, ya Gallery se ek saath."
+        hint={allowGallery ? "Required — kai page ho to sab ki photo lo. Camera se ek-ek, ya Gallery se ek saath." : "Required — kai page ho to har page ki Camera se photo lo (ek-ek karke)."}
+        allowGallery={allowGallery}
         photos={photos.case}
         uploading={uploading?.kind === "case" ? uploading.text : null}
         onPick={(f) => pickPhotos("case", f)}
@@ -479,6 +516,7 @@ function CaseFormPage() {
             kind="tongue"
             title="👅 Tongue photo"
             hint="Optional"
+            allowGallery={allowGallery}
             photos={photos.tongue}
             uploading={uploading?.kind === "tongue" ? uploading.text : null}
             onPick={(f) => pickPhotos("tongue", f)}
@@ -487,7 +525,8 @@ function CaseFormPage() {
           <PhotoSlot
             kind="reports"
             title="📋 Reports"
-            hint="Optional — saari reports ki photo ek saath"
+            hint={allowGallery ? "Optional — saari reports ki photo ek saath" : "Optional — har report ki Camera se photo lo"}
+            allowGallery={allowGallery}
             photos={photos.reports}
             uploading={uploading?.kind === "reports" ? uploading.text : null}
             onPick={(f) => pickPhotos("reports", f)}
