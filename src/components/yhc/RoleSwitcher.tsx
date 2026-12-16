@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Eye, ChevronDown, X } from "lucide-react";
+import { Eye, ChevronDown, X, UserCog } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { roleHome, type Role } from "@/lib/supabase";
 
@@ -47,9 +47,10 @@ export function RoleSwitcher() {
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-3 py-1.5 font-semibold inline-flex items-center gap-1"
+        aria-label="View as"
+        className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-2.5 sm:px-3 py-1.5 font-semibold inline-flex items-center gap-1"
       >
-        <Eye className="h-3.5 w-3.5" /> View as <ChevronDown className="h-3 w-3" />
+        <UserCog className="h-3.5 w-3.5" /> <span className="hidden sm:inline">View as</span> <ChevronDown className="h-3 w-3" />
       </button>
       {open && (
         <>

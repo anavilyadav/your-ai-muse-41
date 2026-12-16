@@ -86,19 +86,24 @@ function OwnerDashboard() {
       nav={OWNER_NAV}
       right={
         <div className="flex items-center gap-1.5">
+          {/* UI-032 (QA 16 Dec 2026): on a phone these four header buttons
+              pushed Logout off-screen and hid the page title. Text labels
+              now show from 640px up; phones get the icons only. */}
           <button
             onClick={toggleHideRevenue}
-            className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-3 py-1.5 font-semibold inline-flex items-center gap-1"
+            aria-label={hideRevenue ? "Revenue hidden" : "Hide revenue"}
+            className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-2.5 sm:px-3 py-1.5 font-semibold inline-flex items-center gap-1"
           >
             {hideRevenue ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {hideRevenue ? "Hidden" : "Hide"}
+            <span className="hidden sm:inline">{hideRevenue ? "Hidden" : "Hide"}</span>
           </button>
           <RoleSwitcher />
           <Link
             to="/owner/health"
-            className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-3 py-1.5 font-semibold inline-flex items-center gap-1"
+            aria-label="Health"
+            className="rounded-full bg-white/15 text-primary-foreground text-[11px] px-2.5 sm:px-3 py-1.5 font-semibold inline-flex items-center gap-1"
           >
-            <Activity className="h-3.5 w-3.5" /> Health
+            <Activity className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Health</span>
           </Link>
         </div>
       }
