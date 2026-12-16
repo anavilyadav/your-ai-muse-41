@@ -7,7 +7,7 @@ import { MobileShell } from "@/components/yhc/MobileShell";
 import { DMYDateField } from "@/components/yhc/DMYDateField";
 import { AuthGate, LoadingBlock } from "@/components/yhc/AuthGate";
 import { DataQualityBanner } from "@/components/yhc/DataQualityBanner";
-import { fetchAdvanceByVisit, fetchVisit, collectPayment, branchLabel, fetchAvailableCredit, fetchFeeMaster, feeKindForVisit, FEE_LABELS, DEFAULT_FEE_MASTER, fetchPreviousVisitDate, needsRecaseSurcharge, fetchFeeRules, activeFeeRulesTotal, DEFAULT_FEE_RULES, fetchPaymentModes, updatePatientContactInfo, displayPatientCode, fetchQuickFillAmounts, DEFAULT_QUICK_FILL_AMOUNTS, fetchSlxInstructions, DEFAULT_SLX_INSTRUCTIONS, type DBPatient } from "@/lib/db";
+import { fetchAdvanceByVisit, fetchPaidOnVisit, fetchVisit, collectPayment, branchLabel, fetchAvailableCredit, fetchFeeMaster, feeKindForVisit, FEE_LABELS, DEFAULT_FEE_MASTER, fetchPreviousVisitDate, needsRecaseSurcharge, fetchFeeRules, activeFeeRulesTotal, DEFAULT_FEE_RULES, fetchPaymentModes, updatePatientContactInfo, displayPatientCode, fetchQuickFillAmounts, DEFAULT_QUICK_FILL_AMOUNTS, fetchSlxInstructions, DEFAULT_SLX_INSTRUCTIONS, type DBPatient } from "@/lib/db";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { remainingAfterAdvance } from "@/lib/advance";
@@ -232,7 +232,18 @@ function PayPage() {
     queryFn: () => fetchAdvanceByVisit([visit!.id]),
     enabled: !!visit?.id,
   });
-  const advancePaid = advanceMap?.get(visit?.id ?? "") ?? 0;
+  // Online patients pay the whole bundle (registration + first month +
+  // courier) at registration, so that money is part of this same fee and
+  // comes off it here. A walk-in's ₹1,000 registration stays separate: the
+  // NEW fee is consultation only (QA bug PAY-021, 16 Dec 2026).
+  const isOnlineBundle = feeKind === "ONLINE";
+  const { data: paidOnVisit } = useQuery({
+    queryKey: ["paid-on-visit", visit?.id],
+    queryFn: () => fetchPaidOnVisit(visit!.id),
+    enabled: !!visit?.id && isOnlineBundle,
+  });
+  const bundlePaid = isOnlineBundle ? paidOnVisit ?? 0 : 0;
+  const advancePaid = (advanceMap?.get(visit?.id ?? "") ?? 0) + bundlePaid;
   const feeAfterAdvance = remainingAfterAdvance(standardFee, advancePaid);
 
   // Prefill exactly once per visit, and never over something already typed.
@@ -245,13 +256,14 @@ function PayPage() {
     if (!visit || !standardFee) return;
     if (previousVisitDate === undefined) return; // still loading
     if (advanceMap === undefined) return; // advance not known yet
+    if (isOnlineBundle && paidOnVisit === undefined) return; // bundle payment not known yet
     if (prefilledFor === visit.id) return;
     setPrefilledFor(visit.id);
     if (charged === 0 && received === 0) {
       setCharged(feeAfterAdvance);
       setReceived(feeAfterAdvance);
     }
-  }, [visit, standardFee, prefilledFor, charged, received, previousVisitDate, advanceMap, feeAfterAdvance]);
+  }, [visit, standardFee, prefilledFor, charged, received, previousVisitDate, advanceMap, feeAfterAdvance, isOnlineBundle, paidOnVisit]);
 
   if (isLoading) return <MobileShell title="Collect Payment" showBack><LoadingBlock /></MobileShell>;
   // Was a single "Visit nahi mila" for both a genuine not-found AND a
@@ -354,7 +366,7 @@ function PayPage() {
       {advancePaid > 0 && (
         <div className="mt-3 rounded-xl bg-success/10 border border-success/40 p-3 text-xs text-success font-semibold">
           <div className="flex items-center justify-between">
-            <span>💰 Advance pehle se diya</span>
+            <span>💰 {bundlePaid > 0 ? "Online bundle / advance pehle se diya" : "Advance pehle se diya"}</span>
             <span className="text-sm font-bold">₹{advancePaid.toLocaleString("en-IN")}</span>
           </div>
           <div className="mt-1 font-normal text-muted-foreground">

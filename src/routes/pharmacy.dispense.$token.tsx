@@ -183,7 +183,10 @@ function DispensePage() {
       )}
 
       <div className="mt-3 rounded-xl bg-accent/25 text-accent-foreground p-3 text-[12px]">
-        💡 Dispensing se stock automatically kam hoga (drams/globules)
+        {/* PHA-020 (QA 16 Dec 2026): this used to say stock drops on its own,
+            but dispensing never changes stock (Dr. Yadav chose manual
+            bottle counting). Tell staff what actually happens. */}
+        💡 Stock apne aap kam nahi hota. Bottle khatam ho to Inventory me us dawai pe "−1 bottle khatam" dabao.
       </div>
 
       <button

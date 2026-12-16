@@ -1,3 +1,4 @@
+import { rankMedicineNames } from "./medicineSearch";
 import { supabase, today, istNow } from "./supabase";
 import { sendWhatsApp } from "./whatsapp";
 import { cardFilterGroup, sortPatients, type PatientSort } from "./patientSearch";
@@ -3229,13 +3230,19 @@ export function summarizeStockByMedicine(inventoryRows: any[]): Map<string, Medi
  * can find and top them up), this only returns potency/branch combos that
  * actually have stock right now, so a doctor can never select something
  * that isn't physically on the shelf. */
-export async function fetchInStockMedicines(term: string, branch?: string) {
+export async function fetchInStockMedicines(term: string, branch?: string): Promise<{ medicine_name: string }[]> {
+  // RX-019 (QA 16 Dec 2026): was `select("*").limit(20)` in no order — one row
+  // per potency and bottle size — so 20 look-alike rows ("Hepar sulphur 30",
+  // "Acidum sulphuricum 200"…) pushed the exact remedy ("Sulphur") out of the
+  // list. Now reads just the names (enough rows to cover every match) and
+  // ranks exact > starts-with > word match before the UI shows the top 8.
   const clean = sanitizeIlikeTerm(term);
-  let q = supabase.from("inventory").select("*").eq("is_deleted", false).gt("stock_drams", 0).limit(20);
+  let q = supabase.from("inventory").select("medicine_name").eq("is_deleted", false).gt("stock_drams", 0).limit(1000);
   if (branch) q = q.eq("branch", branch);
   const { data, error } = clean ? await q.ilike("medicine_name", `%${clean}%`) : await q;
   if (error) throw dataLoadError(error);
-  return data ?? [];
+  const names = rankMedicineNames((data ?? []).map((r: any) => String(r.medicine_name ?? "")), clean);
+  return names.map((medicine_name) => ({ medicine_name }));
 }
 
 // ---------- Dispense ----------
@@ -5214,11 +5221,15 @@ export async function upsertSetting(key: string, value: string) {
 // + consultation + courier) since that's genuinely paid all at once.
 export type FeeMaster = { REGISTRATION: number; NEW: number; FOLLOWUP: number; ONLINE: number };
 
-export const DEFAULT_FEE_MASTER: FeeMaster = { REGISTRATION: 1000, NEW: 3500, FOLLOWUP: 2500, ONLINE: 3700 };
+// NEW = the consultation fee only. Registration already takes ₹1,000 on its
+// own (see register.tsx, 16 Sep 2026: "₹1000 registration here, then the
+// ₹2500 consultation fee"), so ₹1,000 + ₹2,500 = ₹3,500 for the first visit.
+// It was ₹3,500 here, so every new walk-in was charged ₹4,500 (QA PAY-021).
+export const DEFAULT_FEE_MASTER: FeeMaster = { REGISTRATION: 1000, NEW: 2500, FOLLOWUP: 2500, ONLINE: 3700 };
 
 export const FEE_LABELS: Record<keyof FeeMaster, string> = {
   REGISTRATION: "Registration (walk-in, upfront)",
-  NEW: "New case (consultation, on arrival)",
+  NEW: "New case: pehle mahine ki consultation (₹1,000 registration alag)",
   FOLLOWUP: "Follow-up",
   ONLINE: "Online case (full bundle)",
 };
@@ -8213,6 +8224,19 @@ export async function recordAdvancePayment(visitId: string, amount: number, mode
 }
 
 /** Advance already paid per visit: visit id -> rupees. */
+/** Money already received on a visit that is NOT an advance (e.g. the
+ * online bundle taken at registration). QA bug PAY-021, 16 Dec 2026. */
+export async function fetchPaidOnVisit(visitId: string): Promise<number> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("amount_received")
+    .eq("visit_id", visitId)
+    .eq("is_deleted", false)
+    .eq("is_advance", false);
+  if (error) throw dataLoadError(error);
+  return (data ?? []).reduce((sum, r: any) => sum + Number(r.amount_received ?? 0), 0);
+}
+
 export async function fetchAdvanceByVisit(visitIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const ids = Array.from(new Set(visitIds.filter(Boolean)));
