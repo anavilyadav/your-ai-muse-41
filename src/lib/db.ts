@@ -1620,6 +1620,10 @@ export async function fetchPendingCases(): Promise<PendingCase[]> {
     .from("visits")
     .select("*, patient:patients(name, mobile, patient_code, card_series, card_register, card_number)")
     .is("case_discussed_at", null)
+    // CASE-039 (17 Dec 2026): imported history visits never went through
+    // the app; oldest-first they filled all 500 rows and hid real cases.
+    .is("imported_batch", null)
+    .eq("is_deleted", false)
     .order("created_at", { ascending: true })
     .limit(500);
   if (error) throw dataLoadError(error);
