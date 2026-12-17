@@ -9,6 +9,7 @@ import { UploadDocumentModal } from "@/components/yhc/UploadDocumentModal";
 import { toast } from "sonner";
 import { MobileShell } from "@/components/yhc/MobileShell";
 import { FlowBar } from "@/components/yhc/FlowBar";
+import { KanhaPendingBanner } from "@/components/yhc/KanhaPendingBanner";
 import { PatientApptBar, usePatientAppointments } from "@/components/yhc/PatientApptBar";
 import { VisitStatusBar } from "@/components/yhc/VisitStatusBar";
 import { AdvancePaymentModal } from "@/components/yhc/AdvancePaymentModal";
@@ -417,6 +418,7 @@ function QueuePage() {
         )}
       </div>
       <FlowBar branch={branchScope} />
+      <KanhaPendingBanner />
       {noPaymentCount > 0 && (
         <Link
           to="/backfill-payments"

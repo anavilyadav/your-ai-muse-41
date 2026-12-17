@@ -6,18 +6,32 @@
 // New Appointment form prefilled as a New Case. If the clinic has to move
 // a confirmed time later, "Samay badlo" opens the normal reschedule form.
 // Nothing here sends a WhatsApp; staff tell the patient themselves.
+//
+// 17 Dec 2026: Kanha no longer hands chats to a human (the AiSensy chat
+// went silent and nobody watched that inbox). It keeps replying and pushes
+// "Staff chahiye: ...", "Follow-up <card>" or "Payment done - verify"
+// requests too. Those show a coloured kind badge and close with "Ho gaya"
+// (status DONE). A card stays here until staff close it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bot, ChevronDown, ChevronUp, PhoneCall, CheckCircle2, XCircle, CalendarClock } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, PhoneCall, CheckCircle2, XCircle, CalendarClock, Check } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import {
-  fetchAiBotRequests, confirmAiBotRequest, cancelAiBotRequest, fetchAppointmentById,
+  fetchAiBotRequests, confirmAiBotRequest, cancelAiBotRequest, doneAiBotRequest, fetchAppointmentById,
   aiRequestCallMobile, maskMobile, type AiBotRequest,
 } from "@/lib/db";
 import { NewAppointmentModal, RescheduleModal } from "@/routes/appointments";
+import { aiRequestKind, AI_REQUEST_KIND_LABEL, type AiRequestKind } from "@/lib/aiRequestKind";
+
+const KIND_STYLE: Record<AiRequestKind, string> = {
+  STAFF: "bg-destructive text-destructive-foreground",
+  PAYMENT: "bg-accent text-accent-foreground",
+  FOLLOWUP: "bg-primary/15 text-primary",
+  NEW_PATIENT: "bg-success/15 text-success",
+};
 
 function ago(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -65,6 +79,15 @@ export function AiBotRequests() {
     refresh();
   };
 
+  const markDone = async (r: AiBotRequest) => {
+    const note = window.prompt("Kya kiya? (jaise: call karke baat ho gayi, payment mil gaya)");
+    if (note === null) return;
+    const res = await doneAiBotRequest(r.id, { staffName: user?.name, note });
+    if (!res.success) { toast.error("Save nahi hua: " + res.error); return; }
+    toast.success("Ho gaya, card band");
+    refresh();
+  };
+
   const openMove = async (r: AiBotRequest) => {
     if (!r.appointment_id) return;
     try {
@@ -85,7 +108,7 @@ export function AiBotRequests() {
         aria-expanded={open}
       >
         <span className="flex items-center gap-2 font-extrabold text-primary text-sm">
-          <Bot className="h-4 w-4" /> Kanha (AI) appointment requests
+          <Bot className="h-4 w-4" /> Kanha (AI) requests
           {waiting.length > 0 && (
             <span className="rounded-full bg-destructive text-destructive-foreground text-[11px] px-2 py-0.5">{waiting.length} call karne hain</span>
           )}
@@ -96,21 +119,25 @@ export function AiBotRequests() {
       {open && (
         <div className="px-3 pb-3 flex flex-col gap-2">
           <p className="text-[11px] text-muted-foreground">
-            Bot ne sirf patient ki pasand li hai. Call karke samay pakka karo (new case aam taur par 5 baje se pehle), phir payment. Samay badle to patient ko batana.
+            Laal "Staff chahiye" wale pehle dekho. Naye patient me bot ne sirf pasand li hai: call karke samay pakka karo (new case aam taur par 5 baje se pehle). Card tab tak yahan rahega jab tak aap "Ho gaya", "Pakka" ya "Cancel" na dabao.
           </p>
-          {rows.map((r) => {
+          {[...rows].sort((a, b) => Number(b.status === "NEW" && aiRequestKind(b.health_concern) === "STAFF") - Number(a.status === "NEW" && aiRequestKind(a.health_concern) === "STAFF")).map((r) => {
             const mobile = aiRequestCallMobile(r);
             const done = r.status !== "NEW";
+            const kind = aiRequestKind(r.health_concern);
             return (
               <article
                 key={r.id}
                 className={cn(
                   "rounded-xl border bg-background p-3 flex flex-col gap-1.5",
-                  r.status === "NEW" ? "border-l-4 border-l-destructive border-border" : "border-border opacity-80",
+                  r.status === "NEW" ? cn("border-l-4 border-l-destructive border-border", kind === "STAFF" && "bg-destructive/5") : "border-border opacity-80",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
+                    <span className={cn("inline-block rounded-full px-2 py-0.5 text-[10.5px] font-bold mb-1", KIND_STYLE[kind])}>
+                      {AI_REQUEST_KIND_LABEL[kind]}
+                    </span>
                     <div className="font-bold text-primary text-[14px]">
                       {r.patient_name || "Naam nahi diya"}
                       {r.patient_id && (
@@ -127,10 +154,10 @@ export function AiBotRequests() {
                   <span
                     className={cn(
                       "shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold",
-                      r.status === "NEW" ? "bg-destructive/15 text-destructive" : r.status === "CONFIRMED" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
+                      r.status === "NEW" ? "bg-destructive/15 text-destructive" : r.status === "CONFIRMED" || r.status === "DONE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
                     )}
                   >
-                    {r.status === "NEW" ? "Call baaki" : r.status === "CONFIRMED" ? "Pakka" : "Cancel"}
+                    {r.status === "NEW" ? "Call baaki" : r.status === "CONFIRMED" ? "Pakka" : r.status === "DONE" ? "Ho gaya" : "Cancel"}
                   </span>
                 </div>
 
@@ -155,11 +182,18 @@ export function AiBotRequests() {
                       <PhoneCall className="h-3.5 w-3.5" /> Call
                     </a>
                   )}
+                  {r.status === "NEW" && kind !== "NEW_PATIENT" && (
+                    <button type="button" onClick={() => markDone(r)} className="rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-[12px] font-bold inline-flex items-center gap-1">
+                      <Check className="h-3.5 w-3.5" /> Ho gaya
+                    </button>
+                  )}
                   {r.status === "NEW" && (
                     <>
-                      <button type="button" onClick={() => setConfirming(r)} className="rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-[12px] font-bold inline-flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Pakka karo
-                      </button>
+                      {kind === "NEW_PATIENT" && (
+                        <button type="button" onClick={() => setConfirming(r)} className="rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-[12px] font-bold inline-flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Pakka karo
+                        </button>
+                      )}
                       <button type="button" onClick={() => cancel(r)} className="rounded-full border border-border bg-surface px-3 py-1.5 text-[12px] font-bold text-muted-foreground inline-flex items-center gap-1">
                         <XCircle className="h-3.5 w-3.5" /> Cancel
                       </button>

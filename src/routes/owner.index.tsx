@@ -6,6 +6,7 @@ import { RoleShell, Stat, type NavItem } from "@/components/yhc/RoleShell";
 import { AuthGate, LoadingBlock, ErrorBlock } from "@/components/yhc/AuthGate";
 import { fetchOwnerStats, fetchWeekRevenue, fetchStaff, fetchPurchaseOrders, fetchActiveTrash, fetchOpenComplaints } from "@/lib/db";
 import { RoleSwitcher } from "@/components/yhc/RoleSwitcher";
+import { KanhaPendingBanner } from "@/components/yhc/KanhaPendingBanner";
 
 export const Route = createFileRoute("/owner/")({
   head: () => ({ meta: [{ title: "Owner Dashboard — YHC" }, { name: "robots", content: "noindex" }] }),
@@ -138,6 +139,7 @@ function OwnerDashboard() {
             <Stat v={mask(inr(s?.monthRevenue ?? 0))} l="This Month" tone="accent" />
           </div>
 
+          <KanhaPendingBanner />
           {(s?.followupsToday ?? 0) > (s?.followupsDueToday ?? 0) && (
             <Link
               to="/follow-up"

@@ -287,7 +287,20 @@ Deno.serve(async (req) => {
     // on either side, the same health concern (or none yet). A different
     // name or a different problem makes a new card.
     const norm = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
+    // Kind markers Kanha writes into health_concern (same as
+    // src/lib/aiRequestKind.ts; keep the two in step).
+    const kindOf = (v: string | null | undefined) => {
+      const t = (v ?? "").trim().toLowerCase();
+      if (t.startsWith("staff chahiye") || t.startsWith("staff:")) return "STAFF";
+      if (t.startsWith("payment done") || t.startsWith("payment ho gaya")) return "PAYMENT";
+      if (t.startsWith("follow-up") || t.startsWith("follow up") || t.startsWith("followup")) return "FOLLOWUP";
+      return "NEW_PATIENT";
+    };
     const samePatient = (o: { patient_name: string | null; health_concern: string | null }) => {
+      // Never fold a "staff needed" / payment / follow-up push into an
+      // appointment card (or the other way round): it would overwrite the
+      // card's real health concern.
+      if (f.health_concern && kindOf(o.health_concern) !== kindOf(f.health_concern)) return false;
       const a = norm(o.patient_name), b = norm(f.patient_name);
       if (a && b) return a === b || a.split(" ")[0] === b.split(" ")[0];
       const c = norm(o.health_concern), d = norm(f.health_concern);
@@ -295,7 +308,7 @@ Deno.serve(async (req) => {
     };
     let requestId: string | null = null;
     if (waPhone) {
-      const { data: openRows } = await db.from("ai_bot_requests").select("id, patient_name, health_concern")
+      const { data: openRows } = await db.from("ai_bot_requests").select("id, patient_name, health_concern, updated_at")
         .eq("wa_phone", waPhone).eq("status", "NEW")
         .gte("received_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
         .order("received_at", { ascending: false }).limit(10);
@@ -304,15 +317,32 @@ Deno.serve(async (req) => {
         const keep = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
         await db.from("ai_bot_requests").update(keep).eq("id", open.id);
         requestId = open.id;
+        // 17 Dec 2026: the card is still open and the patient is back after
+        // a quiet spell, so tell staff again ("vapas start ho to turant").
+        const quietMs = Date.now() - new Date((open as any).updated_at ?? 0).getTime();
+        if (quietMs > 10 * 60_000) {
+          await sendStaffAlert(
+            db,
+            "Kanha: patient ne phir message kiya, request abhi khuli hai",
+            `${f.patient_name ?? (open as any).patient_name ?? "Patient"} (${callMobile ?? "number nahi"})`,
+            f.health_concern ?? (open as any).health_concern ?? "Leads page dekhein",
+          );
+        }
       }
     }
     if (!requestId) {
       const { data: ins, error } = await db.from("ai_bot_requests").insert(row).select("id").maybeSingle();
       if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
       requestId = ins?.id ?? null;
+      const title = {
+        STAFF: "Kanha: patient ko staff chahiye, turant call karein",
+        PAYMENT: "Kanha: patient ne payment kiya bataya, verify karein",
+        FOLLOWUP: "Kanha: purana patient follow-up, call karein",
+        NEW_PATIENT: "Naya appointment request (Kanha AI), call karein",
+      }[kindOf(f.health_concern)];
       await sendStaffAlert(
         db,
-        "Naya appointment request (Kanha AI), call karein",
+        title,
         `${f.patient_name ?? "Patient"} (${callMobile ?? "number nahi"})`,
         [f.health_concern, f.visit_mode, f.preferred_slot && `pasand ${f.preferred_slot}`].filter(Boolean).join(", ") || "Leads page dekhein",
       );

@@ -4279,7 +4279,7 @@ export interface AiBotRequest {
   summary: string | null;
   lead_id: string | null;
   patient_id: string | null;
-  status: "NEW" | "CONFIRMED" | "CANCELLED";
+  status: "NEW" | "CONFIRMED" | "CANCELLED" | "DONE";
   appointment_id: string | null;
   staff_note: string | null;
   handled_by: string | null;
@@ -4338,6 +4338,27 @@ export async function cancelAiBotRequest(id: string, input: { staffName?: string
     updated_at: nowIso,
   }).eq("id", id);
   return { success: !error, error: error?.message ?? null };
+}
+
+/** "Ho gaya": staff handled a Kanha request that is not an appointment
+ * (staff needed, follow-up, payment check). 0118, 17 Dec 2026. */
+export async function doneAiBotRequest(id: string, input: { staffName?: string | null; note?: string | null }) {
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from("ai_bot_requests").update({
+    status: "DONE",
+    staff_note: input.note?.trim() || null,
+    handled_by: input.staffName ?? null,
+    handled_at: nowIso,
+    updated_at: nowIso,
+  }).eq("id", id);
+  return { success: !error, error: error?.message ?? null };
+}
+
+/** How many Kanha requests still wait for staff (for banners outside Leads). */
+export async function countOpenAiBotRequests(): Promise<number> {
+  const { count, error } = await supabase.from("ai_bot_requests").select("id", { count: "exact", head: true }).eq("status", "NEW");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }
 
 export async function fetchAppointmentById(id: string) {
