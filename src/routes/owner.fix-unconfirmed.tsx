@@ -7,7 +7,7 @@ import { RoleShell } from "@/components/yhc/RoleShell";
 import { AuthGate, LoadingBlock, ErrorBlock, EmptyBlock } from "@/components/yhc/AuthGate";
 import { OWNER_NAV } from "./owner.index";
 import { SortToggle, applyDirection, type SortMode, type SortDirection } from "./owner.data-quality";
-import { fetchDataQualityReport, updatePatientContactInfo, formatCardNumber, compareByName, compareByCardNumber, type DQPatientRef } from "@/lib/db";
+import { fetchDataQualityReport, fetchWaConsentCount, updatePatientContactInfo, formatCardNumber, compareByName, compareByCardNumber, type DQPatientRef } from "@/lib/db";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/owner/fix-unconfirmed")({
@@ -278,6 +278,8 @@ function UnconfirmedRow({
 function FixUnconfirmedPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["data-quality-report"], queryFn: fetchDataQualityReport });
+  // UI-040: was a hard-coded "sirf 3 patients" — read the live count instead.
+  const consent = useQuery({ queryKey: ["wa-consent-count"], queryFn: fetchWaConsentCount });
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -307,10 +309,10 @@ function FixUnconfirmedPage() {
       <div className="rounded-2xl bg-primary text-primary-foreground p-3.5 flex items-start gap-2 mb-3">
         <PhoneCall className="h-4 w-4 mt-0.5 shrink-0" />
         <span className="text-[12px]">
-          Ye 5000+ calls karne ki list NAHI hai — jab bhi kisi bhi wajah se patient se baat ho (follow-up, complaint,
+          Ye sabko call karne ki list NAHI hai — jab bhi kisi bhi wajah se patient se baat ho (follow-up, complaint,
           visit), tab yahan uska naam dhoondh ke ek tap mein confirm karte jao. Naturally kam hota jayega. Usi baat
           mein WhatsApp consent bhi puch lo — bulk-imported patients ka wo bhi abhi missing hai (isiliye WhatsApp
-          forecast 0 dikhta hai, sirf 3 patients ka consent hai).
+          forecast kam dikhta hai{consent.data ? `, abhi ${consent.data.consented.toLocaleString("en-IN")} / ${consent.data.total.toLocaleString("en-IN")} patients ka consent hai` : ""}).
         </span>
       </div>
 

@@ -188,6 +188,10 @@ function FollowupRulesPage() {
                         >
                           {r.channel === "CALL" ? "Call" : "WA"}
                         </span>
+                        {!r.active && (
+                          // UX-041: switched-off rules were only faded — say it.
+                          <span className="ml-1 rounded-full bg-destructive/15 text-destructive px-1.5 py-0.5 text-[9px] font-bold uppercase">OFF</span>
+                        )}
                         <span className="text-muted-foreground">
                           {" "}— due date se {r.days_before_due >= 0 ? `${r.days_before_due}d pehle` : `${Math.abs(r.days_before_due)}d baad`}
                         </span>
