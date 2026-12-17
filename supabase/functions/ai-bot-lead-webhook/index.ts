@@ -280,12 +280,26 @@ Deno.serve(async (req) => {
     // A second push for the same chat while the first is still open
     // (patient changed the time, added a detail) updates that row instead
     // of making staff handle two cards.
+    //
+    // 17 Dec 2026 (Dr. Yadav): one WhatsApp number often asks for several
+    // people (self, mother, "Suresh"...). Only merge into an open request
+    // that is about the SAME patient: same name, or, when a name is missing
+    // on either side, the same health concern (or none yet). A different
+    // name or a different problem makes a new card.
+    const norm = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
+    const samePatient = (o: { patient_name: string | null; health_concern: string | null }) => {
+      const a = norm(o.patient_name), b = norm(f.patient_name);
+      if (a && b) return a === b || a.split(" ")[0] === b.split(" ")[0];
+      const c = norm(o.health_concern), d = norm(f.health_concern);
+      return !c || !d || c === d || c.includes(d) || d.includes(c);
+    };
     let requestId: string | null = null;
     if (waPhone) {
-      const { data: open } = await db.from("ai_bot_requests").select("id")
+      const { data: openRows } = await db.from("ai_bot_requests").select("id, patient_name, health_concern")
         .eq("wa_phone", waPhone).eq("status", "NEW")
         .gte("received_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
-        .order("received_at", { ascending: false }).limit(1).maybeSingle();
+        .order("received_at", { ascending: false }).limit(10);
+      const open = (openRows ?? []).find(samePatient);
       if (open) {
         const keep = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
         await db.from("ai_bot_requests").update(keep).eq("id", open.id);
