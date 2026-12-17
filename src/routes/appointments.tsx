@@ -19,6 +19,9 @@ import {
   normalizeBranchKey,
   searchPatients,
   fetchSlotAvailability,
+  branchOpenOn,
+  WEEKDAY_SHORT,
+  ALL_WEEKDAYS,
   fetchSlotConfig,
   saveSlotConfig,
   fetchVipSlots,
@@ -68,8 +71,17 @@ export function SlotPicker({
     queryKey: ["slot-availability", date, branch, type],
     queryFn: () => fetchSlotAvailability(date, branch, type),
   });
+  const cfgQ = useQuery({ queryKey: ["slot-config"], queryFn: fetchSlotConfig });
 
   if (isLoading) return <div className="text-center text-xs text-muted-foreground py-4">Slots load ho rahe hain…</div>;
+  if (cfgQ.data && !branchOpenOn(cfgQ.data, branch, date)) {
+    const open = (cfgQ.data.days?.[branch] ?? ALL_WEEKDAYS).map((d) => WEEKDAY_SHORT[d]).join(", ");
+    return (
+      <div className="text-center text-xs text-destructive py-4">
+        {branchLabel(branch)} is din band hai (khula: {open}). Doosri tareekh ya branch chuno.
+      </div>
+    );
+  }
   if (!data || data.length === 0) return <div className="text-center text-xs text-muted-foreground py-4">Is branch ke liye slot hours set nahi hain — Owner Settings se set karo.</div>;
   if (data[0]?.capReached) {
     return (
@@ -476,7 +488,24 @@ function SlotSettingsModal({ onClose }: { onClose: () => void }) {
           </div>
           {[...BRANCH_KEYS].map((b) => (
             <div key={b}>
-              <div className="text-[12px] font-bold text-primary mb-1">{branchLabel(b)} hours</div>
+              <div className="text-[12px] font-bold text-primary mb-1">{branchLabel(b)} — khule din aur samay</div>
+              <div className="flex flex-wrap gap-1 mb-1.5">
+                {WEEKDAY_SHORT.map((label, d) => {
+                  const days = cfg.days?.[b] ?? ALL_WEEKDAYS;
+                  const on = days.includes(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setCfg({ ...cfg, days: { ...cfg.days, [b]: on ? days.filter((x) => x !== d) : [...days, d].sort() } })}
+                      className={cn("rounded-full px-2 py-0.5 text-[11px] font-bold border", on ? "bg-primary text-primary-foreground border-primary" : "bg-muted text-muted-foreground border-border")}
+                      aria-pressed={on}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="flex gap-2">
                 <input type="time" value={cfg.hours[b].start} onChange={(e) => setCfg({ ...cfg, hours: { ...cfg.hours, [b]: { ...cfg.hours[b], start: e.target.value } } })} className="flex-1 rounded-lg border border-border bg-background px-2 py-1.5 text-[12px]" />
                 <span className="self-center text-muted-foreground text-xs">to</span>

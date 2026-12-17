@@ -4531,15 +4531,41 @@ export interface SlotConfig {
   slotMinutes: number;
   capacityPerSlot: number;
   hours: Record<ApptBranch, { start: string; end: string }>;
+  /** Weekdays a branch takes appointments, 0 = Sunday … 6 = Saturday
+   * (APPT-016, 17 Dec 2026). */
+  days: Record<ApptBranch, number[]>;
   typeConfig: Record<ApptType, TypeSlotConfig>;
+}
+
+// Real clinic timings (website, confirmed 25 Nov 2026): Bajaj Nagar
+// Mon–Sat 11 AM–8 PM, Jagatpura Sunday only 11 AM–2 PM. Owner decision
+// 16 Dec 2026: Bajaj Nagar Sunday slots stay OPEN (exception / same-day
+// cases), so Bajaj Nagar has all 7 days. Owner can change both in
+// Appointments → Slot Settings.
+export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+export const WEEKDAY_SHORT = ["Ravi", "Som", "Mangal", "Budh", "Guru", "Shukra", "Shani"];
+
+/** Weekday (0 = Sunday) of a "YYYY-MM-DD" date, independent of the device timezone. */
+export function weekdayOf(date: string): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export function branchOpenOn(cfg: Pick<SlotConfig, "days">, branch: ApptBranch, date: string): boolean {
+  const days = cfg.days?.[branch] ?? ALL_WEEKDAYS;
+  return days.includes(weekdayOf(date));
 }
 
 export const DEFAULT_SLOT_CONFIG: SlotConfig = {
   slotMinutes: 15,
   capacityPerSlot: 2,
   hours: {
-    "BAJAJ_NAGAR": { start: "09:00", end: "20:00" },
-    "JAGATPURA": { start: "09:00", end: "20:00" },
+    "BAJAJ_NAGAR": { start: "11:00", end: "20:00" },
+    "JAGATPURA": { start: "11:00", end: "14:00" },
+  },
+  days: {
+    "BAJAJ_NAGAR": ALL_WEEKDAYS,
+    "JAGATPURA": [0],
   },
   typeConfig: {
     NEW: {
@@ -4567,6 +4593,7 @@ export async function fetchSlotConfig(): Promise<SlotConfig> {
       slotMinutes: parsed.slotMinutes ?? DEFAULT_SLOT_CONFIG.slotMinutes,
       capacityPerSlot: parsed.capacityPerSlot ?? DEFAULT_SLOT_CONFIG.capacityPerSlot,
       hours: { ...DEFAULT_SLOT_CONFIG.hours, ...(parsed.hours ?? {}) },
+      days: { ...DEFAULT_SLOT_CONFIG.days, ...(parsed.days ?? {}) },
       // Settings saved before 10 Aug 2026 won't have typeConfig at all —
       // fall back to defaults per type rather than crashing on a missing key.
       typeConfig: {
@@ -4636,6 +4663,8 @@ export async function fetchSlotAvailability(date: string, branch: ApptBranch, ty
     fetchVipSlots(),
     fetchAppointments(date),
   ]);
+  // APPT-016: no slots on a day the branch is closed.
+  if (!branchOpenOn(cfg, branch, date)) return [];
   const hours = cfg.hours[branch] ?? DEFAULT_SLOT_CONFIG.hours[branch];
   const typeCfg = cfg.typeConfig[type] ?? DEFAULT_SLOT_CONFIG.typeConfig[type];
   const times = generateSlots(hours.start, hours.end, typeCfg.slotMinutes);
