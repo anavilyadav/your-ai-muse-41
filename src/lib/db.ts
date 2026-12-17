@@ -1702,17 +1702,23 @@ export interface SystemAlert {
   context: Record<string, unknown> | null;
   created_at: string;
   resolved: boolean;
+  /** 0119: how many times this alert came (repeats fold into one row). */
+  repeat_count?: number;
+  last_seen_at?: string | null;
 }
 
-export async function fetchSystemAlerts(): Promise<SystemAlert[]> {
-  const { data, error } = await supabase
-    .from("system_alerts")
-    .select("*")
-    .eq("resolved", false)
-    .order("created_at", { ascending: false })
-    .limit(50);
+/** Newest first, at most 50 rows; `total` is the real number of open
+ * alerts (HEALTH-038: the banner used to say "50" with 1,761 open). */
+export async function fetchSystemAlerts(): Promise<SystemAlert[] & { total?: number }> {
+  const [{ data, error }, { count }] = await Promise.all([
+    supabase.from("system_alerts").select("*").eq("resolved", false)
+      .order("last_seen_at", { ascending: false, nullsFirst: false }).limit(50),
+    supabase.from("system_alerts").select("id", { count: "exact", head: true }).eq("resolved", false),
+  ]);
   if (error) throw dataLoadError(error);
-  return (data ?? []) as SystemAlert[];
+  const rows = (data ?? []) as SystemAlert[] & { total?: number };
+  rows.total = count ?? rows.length;
+  return rows;
 }
 
 export async function resolveSystemAlert(id: string) {

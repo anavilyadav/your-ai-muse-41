@@ -93,14 +93,19 @@ function HealthPage() {
               etc. now land here too, not just RPC-fallback logging. Read the
               actual list below to know what's really wrong; don't assume RPC. */}
           <div className="rounded-xl bg-destructive/10 border border-destructive/30 p-2.5 mb-2 text-[11px] text-destructive font-semibold">
-            ⚠ {alerts.data.length} system alert{alerts.data.length > 1 ? "s" : ""} — neeche list padho, har alert alag reason ho sakta hai (RPC missing, WhatsApp fail rate, backup failure, waghera).
+            ⚠ {alerts.data.total ?? alerts.data.length} system alert{(alerts.data.total ?? alerts.data.length) > 1 ? "s" : ""} — neeche list padho, har alert alag reason ho sakta hai (RPC missing, WhatsApp fail rate, backup failure, waghera). Ek hi alert baar baar aaye to ek hi line me "×N" dikhta hai.
+            {(alerts.data.total ?? 0) > alerts.data.length && ` Sirf naye ${alerts.data.length} dikh rahe hain.`}
           </div>
           <ul className="space-y-2">
             {alerts.data.map((a) => (
               <li key={a.id} className="rounded-xl bg-surface border border-destructive/30 border-l-[4px] p-3">
                 <div className="text-[13px] text-primary font-semibold">{a.message}</div>
                 <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-[10px] text-muted-foreground">{new Date(a.created_at).toLocaleString("en-IN")}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {(a.repeat_count ?? 1) > 1
+                      ? `×${a.repeat_count} baar · pehli ${new Date(a.created_at).toLocaleDateString("en-IN")} · aakhri ${new Date(a.last_seen_at ?? a.created_at).toLocaleString("en-IN")}`
+                      : new Date(a.last_seen_at ?? a.created_at).toLocaleString("en-IN")}
+                  </span>
                   <button onClick={() => dismissAlert(a.id)} className="text-[11px] font-semibold text-primary underline">
                     Dismiss
                   </button>

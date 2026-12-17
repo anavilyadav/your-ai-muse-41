@@ -27,7 +27,7 @@ import { fetchSystemAlerts } from "@/lib/db";
 // actually is.
 export function DegradedModeBanner() {
   const { data } = useQuery({ queryKey: ["system-alerts"], queryFn: fetchSystemAlerts });
-  const count = data?.length ?? 0;
+  const count = data?.total ?? data?.length ?? 0;
   if (count === 0) return null;
 
   return (
