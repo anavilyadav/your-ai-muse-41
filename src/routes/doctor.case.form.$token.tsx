@@ -289,6 +289,10 @@ function CaseFormPage() {
   const submit = async () => {
     if (photos.case.length === 0) return toast.error("Case paper photo is required");
     if (dupCardWarn && !window.confirm("Ye card number isi register mein already kisi aur patient ke paas hai. Phir bhi save karein?")) return;
+    // CASE-027: a case sent without a card number leaves the patient on a
+    // SYS-id. Warn only (not required — trial-phase rule: no new mandatory fields).
+    if (!(cardSeries.trim() && cardRegister.trim() && cardNumber.trim())
+      && !window.confirm("Card number poora nahi bhara (series, register, number). Iske bina patient SYS-id pe hi rahega. Phir bhi doctor ko bhejein?")) return;
     if (!window.confirm("Submit case to the prescribing doctor? Cannot be edited after submit.")) return;
     const notes = notesText;
     setBusy(true);
