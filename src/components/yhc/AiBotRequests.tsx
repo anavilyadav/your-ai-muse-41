@@ -80,7 +80,19 @@ export function AiBotRequests() {
   };
 
   const markDone = async (r: AiBotRequest) => {
-    const note = window.prompt("Kya kiya? (jaise: call karke baat ho gayi, payment mil gaya)");
+    // 17 Dec 2026 (Dr. Yadav): some people send an OLD payment screenshot.
+    // A screenshot is never proof; staff confirm from the bank/UPI app.
+    if (aiRequestKind(r.health_concern) === "PAYMENT") {
+      const seen = window.confirm(
+        "Screenshot proof nahi hai.\n\nKya aapne bank / UPI app me khud dekha ki AAJ ka (ya bataye din ka) sahi amount sach me aaya hai?\n\nOK = haan, paisa mila. Cancel = abhi check nahi kiya.",
+      );
+      if (!seen) return;
+    }
+    const note = window.prompt(
+      aiRequestKind(r.health_concern) === "PAYMENT"
+        ? "Kitna mila, kis date ka, UTR / transaction ID?"
+        : "Kya kiya? (jaise: call karke baat ho gayi)",
+    );
     if (note === null) return;
     const res = await doneAiBotRequest(r.id, { staffName: user?.name, note });
     if (!res.success) { toast.error("Save nahi hua: " + res.error); return; }
@@ -170,6 +182,11 @@ export function AiBotRequests() {
                   {r.preferred_slot && (<><dt className="text-muted-foreground">Pasand ka samay</dt><dd className="font-bold text-primary">{r.preferred_slot}</dd></>)}
                 </dl>
                 {r.summary && <p className="text-[12px] bg-muted/50 rounded-lg px-2 py-1">🤖 {r.summary}</p>}
+                {kind === "PAYMENT" && r.status === "NEW" && (
+                  <p className="text-[12px] rounded-lg px-2 py-1 bg-accent/20 text-foreground">
+                    ⚠️ Screenshot pe bharosa mat karo, purana bhi ho sakta hai. Bank / UPI app me date, amount aur UTR milao. Paisa sach me aaya ho tabhi "Ho gaya" dabao. Na mile to patient ko call karo.
+                  </p>
+                )}
                 {done && (
                   <p className="text-[11px] text-muted-foreground">
                     {r.handled_by ? `${r.handled_by} · ` : ""}{r.handled_at ? ago(r.handled_at) : ""}{r.staff_note ? ` · ${r.staff_note}` : ""}
