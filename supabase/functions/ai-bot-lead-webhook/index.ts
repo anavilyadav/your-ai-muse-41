@@ -208,6 +208,16 @@ Deno.serve(async (req) => {
     // pushed its own name ("Kanha") as the patient. Drop exactly that (a
     // real patient with a full name like "Kanha Sharma" is kept).
     if (f.patient_name && /^\s*kanha\s*(\(ai\))?\s*$/i.test(f.patient_name)) f.patient_name = null;
+    // 18 Dec 2026: AiSensy's push never carries patient_mobile, but the name
+    // always arrives, so Kanha sends name = "<full name> <call mobile>"
+    // ("Sunita Sharma 9829100000"). Split the Indian mobile back out.
+    if (!f.patient_mobile && f.patient_name) {
+      const m = f.patient_name.match(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/);
+      if (m) {
+        f.patient_mobile = m[1];
+        f.patient_name = f.patient_name.replace(m[0], " ").replace(/[\s,;:|\/()-]+$/, "").replace(/^[\s,;:|\/()-]+/, "").replace(/\s{2,}/g, " ").trim() || null;
+      }
+    }
     const waPhone = tenDigits(findValue(body, ["phone", "phoneNumber", "phone_number", "mobile", "wa_id", "whatsapp", "waId", "contactPhone", "from"]));
     // "Yahi number" or no digits -> the WhatsApp number itself.
     const callMobile = tenDigits(f.patient_mobile) ?? waPhone;
