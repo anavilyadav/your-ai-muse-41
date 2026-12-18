@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import { Activity, X, ChevronDown, ChevronUp } from "lucide-react";
 import { RoleShell } from "@/components/yhc/RoleShell";
 import { AuthGate, LoadingBlock, ErrorBlock } from "@/components/yhc/AuthGate";
-import { fetchSettings, upsertSetting, fetchStaff, fetchFeeMaster, saveFeeMaster, FEE_LABELS, DEFAULT_FEE_MASTER, type FeeMaster, fetchFeeRules, saveFeeRules, DEFAULT_FEE_RULES, type FeeRule, type FeeRuleAppliesTo, fetchNextVisitOptions, saveNextVisitOptions, DEFAULT_NEXT_VISIT_OPTIONS, type NextVisitOption, fetchSlxInstructions, saveSlxInstructions, DEFAULT_SLX_INSTRUCTIONS, fetchReferenceRubrics, saveReferenceRubrics, DEFAULT_REFERENCE_RUBRICS, type ReferenceRubric, fetchLeadSources, addLeadSource, setLeadSourceActive, fetchOnlineFollowupPricing, saveOnlineFollowupPricing, DEFAULT_ONLINE_FOLLOWUP_PRICING, type OnlineFollowupPricing, fetchQuickFillAmounts, saveQuickFillAmounts, DEFAULT_QUICK_FILL_AMOUNTS, type QuickFillAmount, fetchLeadWhatsAppTemplates, saveLeadWhatsAppTemplates, DISEASE_CATEGORIES, DISEASE_CATEGORY_LABELS, DEFAULT_LEAD_WHATSAPP_DISCLOSURE, type LeadWhatsAppTemplates, type DiseaseCategory, fetchFollowupWhatsAppTemplates, saveFollowupWhatsAppTemplates, fetchLeadFlowConfig, saveLeadFlowAssets, uploadPublicMedia, type LeadFlowAssets } from "@/lib/db";
+import { fetchSettings, upsertSetting, deleteSetting, fetchStaff, fetchFeeMaster, saveFeeMaster, FEE_LABELS, DEFAULT_FEE_MASTER, type FeeMaster, fetchFeeRules, saveFeeRules, DEFAULT_FEE_RULES, type FeeRule, type FeeRuleAppliesTo, fetchNextVisitOptions, saveNextVisitOptions, DEFAULT_NEXT_VISIT_OPTIONS, type NextVisitOption, fetchSlxInstructions, saveSlxInstructions, DEFAULT_SLX_INSTRUCTIONS, fetchReferenceRubrics, saveReferenceRubrics, DEFAULT_REFERENCE_RUBRICS, type ReferenceRubric, fetchLeadSources, addLeadSource, setLeadSourceActive, fetchOnlineFollowupPricing, saveOnlineFollowupPricing, DEFAULT_ONLINE_FOLLOWUP_PRICING, type OnlineFollowupPricing, fetchQuickFillAmounts, saveQuickFillAmounts, DEFAULT_QUICK_FILL_AMOUNTS, type QuickFillAmount, fetchLeadWhatsAppTemplates, saveLeadWhatsAppTemplates, DISEASE_CATEGORIES, DISEASE_CATEGORY_LABELS, DEFAULT_LEAD_WHATSAPP_DISCLOSURE, type LeadWhatsAppTemplates, type DiseaseCategory, fetchFollowupWhatsAppTemplates, saveFollowupWhatsAppTemplates, fetchLeadFlowConfig, saveLeadFlowAssets, uploadPublicMedia, type LeadFlowAssets } from "@/lib/db";
 import type { BackupDoctorConfig } from "@/lib/auth";
 import { RECEPTION_SCREENS, RECEPTION_FEATURES, CASE_DR_SCREENS, DOCTOR_SCREENS, PHARMACY_SCREENS } from "@/lib/auth";
 import { OWNER_NAV } from "./owner.index";
+import { userPermKey, rolePermKey } from "@/lib/staffPermissions";
 import { cn } from "@/lib/utils";
 
 
@@ -106,6 +107,117 @@ function BackupDoctorModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// Per-staff screen permissions (18 Dec 2026, Dr. Yadav: "har staff alag
+// screen permission"). Pick one person; each screen their role can open
+// has three choices: follow the role switch, force ON, or force OFF for
+// just this person. Stored as user_perm:<userId>:<screen>.
+const SCREENS_BY_ROLE: Record<string, { key: string; label: string }[]> = {
+  RECP1: [...RECEPTION_SCREENS, ...RECEPTION_FEATURES],
+  RECP2: [...RECEPTION_SCREENS, ...RECEPTION_FEATURES],
+  CALLING: RECEPTION_SCREENS.filter((s) => ["register", "leads", "followup"].includes(s.key)),
+  CASE_DR: CASE_DR_SCREENS,
+  DOCTOR: DOCTOR_SCREENS,
+  PHARMA: PHARMACY_SCREENS,
+};
+
+function StaffPermissionsPanel({ settings }: { settings: any[] }) {
+  const qc = useQueryClient();
+  const staffQ = useQuery({ queryKey: ["staff"], queryFn: fetchStaff });
+  const staff = ((staffQ.data ?? []) as any[]).filter((u) => u.role !== "OWNER" && u.is_active !== false && SCREENS_BY_ROLE[u.role]);
+  const [userId, setUserId] = useState<string>("");
+  const [pending, setPending] = useState<string | null>(null);
+  const person = staff.find((u) => u.id === userId);
+  const screens = person ? SCREENS_BY_ROLE[person.role] : [];
+
+  const valueOf = (key: string): boolean | undefined => {
+    const row = settings.find((r: any) => r.key === key);
+    return row ? row.value === "true" || row.value === true : undefined;
+  };
+
+  const setChoice = async (screenKey: string, choice: "ROLE" | "ON" | "OFF") => {
+    if (!person) return;
+    const k = userPermKey(person.id, screenKey);
+    setPending(k);
+    try {
+      if (choice === "ROLE") await deleteSetting(k);
+      else await upsertSetting(k, String(choice === "ON"));
+      qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Save nahi hua");
+    }
+    setPending(null);
+  };
+
+  const overrides = person ? screens.filter((s) => valueOf(userPermKey(person.id, s.key)) !== undefined).length : 0;
+
+  return (
+    <div>
+      <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+        Har staff ki alag permission — ek insaan ke liye ON/OFF
+      </div>
+      <div className="rounded-2xl bg-surface border border-border p-3">
+        <select
+          value={userId}
+          onChange={(e) => setUserId(e.target.value)}
+          className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
+        >
+          <option value="">— staff chuno —</option>
+          {staff.map((u) => (
+            <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+          ))}
+        </select>
+        {person && (
+          <div className="mt-3">
+            <div className="text-[11.5px] text-muted-foreground mb-2">
+              {person.name} ke liye {overrides ? `${overrides} screen alag set hai` : "sab kuch role (" + person.role + ") jaisa hai"}.
+            </div>
+            <ul className="divide-y divide-border">
+              {screens.map((s) => {
+                const own = valueOf(userPermKey(person.id, s.key));
+                const roleOn = valueOf(rolePermKey(person.role, s.key)) !== false;
+                const effective = own ?? roleOn;
+                const k = userPermKey(person.id, s.key);
+                const choice = own === undefined ? "ROLE" : own ? "ON" : "OFF";
+                return (
+                  <li key={s.key} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[13px] text-primary truncate">{s.label}</div>
+                      <div className={cn("text-[11px] font-bold", effective ? "text-success" : "text-destructive")}>
+                        Abhi: {effective ? "ON" : "OFF"}{own === undefined ? ` (role jaisa)` : " (sirf inke liye)"}
+                      </div>
+                    </div>
+                    <div className={cn("flex shrink-0 rounded-full border border-border overflow-hidden text-[11px] font-bold", pending === k && "opacity-50")}>
+                      {(["ROLE", "ON", "OFF"] as const).map((c) => (
+                        <button
+                          key={c}
+                          disabled={pending === k}
+                          onClick={() => setChoice(s.key, c)}
+                          className={cn(
+                            "px-2.5 py-1.5",
+                            choice === c
+                              ? c === "OFF" ? "bg-destructive text-destructive-foreground" : c === "ON" ? "bg-success text-success-foreground" : "bg-primary text-primary-foreground"
+                              : "bg-background text-foreground",
+                          )}
+                        >
+                          {c === "ROLE" ? `Role (${roleOn ? "ON" : "OFF"})` : c}
+                        </button>
+                      ))}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+      <p className="text-[11px] text-muted-foreground mt-2">
+        "Role" = us role ki setting (neeche wali table) maani jayegi. ON/OFF = sirf is insaan ke liye, role ki setting se upar. Badlav staff ke phone pe 5 minute ke andar (ya app refresh karte hi) lag jata hai. Jo screen role ko milti hi nahi (jaise Pharmacy ko Payment), wo yahan se nahi di ja sakti.
+      </p>
     </div>
   );
 }
@@ -1399,6 +1511,7 @@ function ControlPage() {
       ) : (
         <div className="space-y-4">
           {showBackupModal && <BackupDoctorModal onClose={() => setShowBackupModal(false)} />}
+          <StaffPermissionsPanel settings={data ?? []} />
           <ReceptionPermissionsGrid
             settings={data ?? []}
             items={RECEPTION_SCREENS}

@@ -5394,6 +5394,13 @@ export async function upsertSetting(key: string, value: string) {
   if (writeErr) throw writeErr;
 }
 
+// Removes a setting row, so the default (or the role's switch) applies
+// again. Settings writes are owner-only (RLS).
+export async function deleteSetting(key: string) {
+  const { error } = await supabase.from("settings").delete().eq("key", key);
+  if (error) throw error;
+}
+
 // ---------- Fee Master (TASK 4) ----------
 // Consultation fees live in the settings table so the Owner can change them
 // without a deploy, but they ALWAYS have a hard-coded default so the Payment

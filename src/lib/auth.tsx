@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { resolveScreenPermission } from "./staffPermissions";
 import { toast } from "sonner";
 import { supabase, SUPABASE_URL, type AppUser, type Role } from "./supabase";
 import { withTimeout } from "./db";
@@ -233,22 +234,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const refreshReceptionPerms = async () => {
+  // `keepOnFailure`: the periodic background refresh keeps the last good
+  // permissions on a network blip instead of locking every screen.
+  const refreshReceptionPerms = async (keepOnFailure = false) => {
     try {
-      const { data, error } = await withTimeout(
-        Promise.resolve(supabase.from("settings").select("key,value").like("key", "recp_perm:%")),
+      // Role switches (recp_perm:) plus per-person switches (user_perm:,
+      // 18 Dec 2026). Both must load, or we fail closed below.
+      const [roleRes, userRes] = await withTimeout(
+        Promise.all([
+          Promise.resolve(supabase.from("settings").select("key,value").like("key", "recp_perm:%")),
+          Promise.resolve(supabase.from("settings").select("key,value").like("key", "user_perm:%")),
+        ]),
         12_000,
         "Reception permissions",
       );
-      if (error) throw error;
+      if (roleRes.error) throw roleRes.error;
+      if (userRes.error) throw userRes.error;
       const map: Record<string, boolean> = {};
-      (data ?? []).forEach((r: any) => {
+      [...(roleRes.data ?? []), ...(userRes.data ?? [])].forEach((r: any) => {
         map[r.key] = r.value === "true" || r.value === true;
       });
       setReceptionPerms(map);
       setPermsLoaded(true);
       permsLoadedRef.current = true;
     } catch {
+      if (keepOnFailure && permsLoadedRef.current) return;
       // A fetch failure (or now, a timeout) is NOT the same as "nothing
       // was ever restricted" — audit P1 #14. Leaving permsLoaded false
       // makes hasReceptionPermission fail closed below, instead of
@@ -310,7 +320,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onVisible = () => { if (document.visibilityState === "visible") void checkStillStaff(); };
     document.addEventListener("visibilitychange", onVisible);
     // Re-check every 5 minutes in case a backup window starts/ends mid-session.
-    const interval = setInterval(() => refreshBackupDoctorStatus(userIdRef.current), 5 * 60 * 1000);
+    const interval = setInterval(() => {
+      refreshBackupDoctorStatus(userIdRef.current);
+      // 18 Dec 2026: the Owner's per-staff / per-role switches reach an
+      // open session within 5 minutes, without a fresh login.
+      if (userIdRef.current && permsLoadedRef.current) void refreshReceptionPerms(true);
+    }, 5 * 60 * 1000);
     // Separate, much faster retry specifically for reception permissions —
     // if the one attempt above failed (network blip), a RECP1/RECP2 user
     // would otherwise stay fail-closed out of every gated screen for the
@@ -442,9 +457,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // loading, or failed), we genuinely don't know what's restricted —
     // that must not be treated as "nothing is restricted."
     if (!permsLoaded) return false;
-    const k = `recp_perm:${effectiveRole}:${screenKey}`;
-    // Default ON (true) if never explicitly toggled off — nothing breaks for existing staff.
-    return receptionPerms[k] !== false;
+    // Person's own switch (not while the Owner previews a role), else the
+    // role switch, else ON — see src/lib/staffPermissions.ts.
+    return resolveScreenPermission(receptionPerms, {
+      userId: user.id,
+      role: effectiveRole,
+      screenKey,
+      applyUserOverride: user.role !== "OWNER",
+    });
   };
 
   // Only tracks activity while someone is actually signed in — nothing to
