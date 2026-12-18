@@ -514,7 +514,14 @@ function InventoryPage() {
               >
                 <div>
                   <div className="font-bold text-primary text-[15px]">
-                    {i.medicine_name ?? i.med} {i.potency && i.potency !== "—" && i.potency}
+                    {/* UI-030: name, potency and bottle size read as one run
+                        ("Abrotanum 10M11ml") when copied or read aloud; keep
+                        them visibly and textually apart. */}
+                    {i.medicine_name ?? i.med}
+                    {i.potency && i.potency !== "—" && (
+                      <>{" "}<span className="rounded-md bg-accent/25 px-1.5 py-0.5 text-[12.5px] font-bold text-accent-foreground align-middle">{i.potency}</span></>
+                    )}
+                    {" "}
                     {i.bottle_size || tab === TOTAL ? (
                       <span className={cn("ml-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold align-middle", i.bottle_size ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
                         {i.bottle_size ?? "size nahi likha"}
