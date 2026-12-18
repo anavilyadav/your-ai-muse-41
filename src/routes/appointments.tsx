@@ -3,7 +3,9 @@ import { AuthGate, ErrorBlock } from "@/components/yhc/AuthGate";
 import { useEffectiveRole } from "@/lib/auth";
 import { useMemo, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, CheckCircle2, Clock, FileText, MessageCircle, PhoneCall, XCircle, Plus, X, Settings, Star, Trash2 } from "lucide-react";
+import { CalendarCheck, CalendarX2, CheckCircle2, Clock, FileText, MessageCircle, PhoneCall, XCircle, Plus, X, Settings, Star, Trash2 } from "lucide-react";
+import { ClinicClosuresModal, ClosureCallList } from "@/components/yhc/ClinicClosures";
+import { closureFor, closureText } from "@/lib/clinicClosures";
 import { UploadDocumentModal } from "@/components/yhc/UploadDocumentModal";
 import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -23,6 +25,7 @@ import {
   WEEKDAY_SHORT,
   ALL_WEEKDAYS,
   fetchSlotConfig,
+  fetchClinicClosures,
   saveSlotConfig,
   fetchVipSlots,
   addVipSlot,
@@ -72,6 +75,8 @@ export function SlotPicker({
     queryFn: () => fetchSlotAvailability(date, branch, type),
   });
   const cfgQ = useQuery({ queryKey: ["slot-config"], queryFn: fetchSlotConfig });
+  const closuresQ = useQuery({ queryKey: ["clinic-closures", date], queryFn: () => fetchClinicClosures(date, date) });
+  const closure = closureFor(closuresQ.data ?? [], branch, date);
 
   if (isLoading) return <div className="text-center text-xs text-muted-foreground py-4">Slots load ho rahe hain…</div>;
   if (cfgQ.data && !branchOpenOn(cfgQ.data, branch, date)) {
@@ -79,6 +84,13 @@ export function SlotPicker({
     return (
       <div className="text-center text-xs text-destructive py-4">
         {branchLabel(branch)} is din band hai (khula: {open}). Doosri tareekh ya branch chuno.
+      </div>
+    );
+  }
+  if (closure && (closure.kind === "FULL" || !data || data.length === 0)) {
+    return (
+      <div className="text-center text-xs text-destructive py-4">
+        Is din {closureText(closure)}. Doosri tareekh ya branch chuno.
       </div>
     );
   }
@@ -92,6 +104,8 @@ export function SlotPicker({
   }
 
   return (
+    <>
+    {closure && <div className="text-center text-[11px] font-bold text-accent-foreground pb-1">{closureText(closure)}</div>}
     <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto py-1">
       {data.map((s) => {
         const isVip = s.vip;
@@ -121,6 +135,7 @@ export function SlotPicker({
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -607,6 +622,7 @@ function AppointmentsPage() {
   const [branch, setBranch] = useState<(typeof branches)[number]>("All");
   const [showNew, setShowNew] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showClosures, setShowClosures] = useState(false);
 
   const filtered = useMemo(
     () => (branch === "All" ? appts : appts.filter((a) => a.branch === branch)),
@@ -634,6 +650,9 @@ function AppointmentsPage() {
       showBack
       right={
         <div className="flex items-center gap-1.5">
+          <button onClick={() => setShowClosures(true)} className="h-8 w-8 grid place-items-center rounded-full bg-white/15" aria-label="Clinic band / half day">
+            <CalendarX2 className="h-4 w-4" />
+          </button>
           {isOwner && (
             <button onClick={() => setShowSettings(true)} className="h-8 w-8 grid place-items-center rounded-full bg-white/15" aria-label="Slot settings">
               <Settings className="h-4 w-4" />
@@ -657,6 +676,8 @@ function AppointmentsPage() {
         />
       )}
       {showSettings && <SlotSettingsModal onClose={() => setShowSettings(false)} />}
+      {showClosures && <ClinicClosuresModal onClose={() => setShowClosures(false)} />}
+      <div className="mb-3"><ClosureCallList /></div>
       {rescheduling && (
         <RescheduleModal
           appt={rescheduling}

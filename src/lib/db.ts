@@ -1,4 +1,5 @@
 import { rankMedicineNames } from "./medicineSearch";
+import { closureFor, closureBlocksTime, filterTimesForClosure, type ClinicClosure } from "./clinicClosures";
 import { supabase, today, istNow } from "./supabase";
 import { sendWhatsApp } from "./whatsapp";
 import { cardFilterGroup, sortPatients, type PatientSort } from "./patientSearch";
@@ -4378,6 +4379,17 @@ export async function fetchAppointmentById(id: string) {
 }
 
 export async function createAppointment(input: NewAppointmentInput) {
+  // Clinic band / half day (18 Dec 2026): never book into a closure.
+  const date = (input as any).appointment_date as string | undefined;
+  const branch = (input as any).branch as string | undefined;
+  if (date && branch) {
+    try {
+      const c = closureFor(await fetchClinicClosures(date, date), branch, date);
+      if (c && closureBlocksTime(c, (input as any).appointment_time)) {
+        return { success: false, error: c.kind === "FULL" ? "Is din clinic band hai" : `Is din half day hai: sirf ${c.open_from}–${c.open_to} khula`, data: null };
+      }
+    } catch { /* closure list unreadable: do not block booking */ }
+  }
   const { data, error } = await supabase
     .from("appointments")
     .insert({ ...input, status: "Confirmed" })
@@ -4648,6 +4660,80 @@ export async function removeVipSlot(id: string) {
   await upsertSetting("vip_reserved_slots", JSON.stringify(list.filter((s) => s.id !== id)));
 }
 
+// ---------- Clinic band / half day (18 Dec 2026, table clinic_closures, 0125) ----------
+export type { ClinicClosure } from "./clinicClosures";
+
+export async function fetchClinicClosures(fromDate: string = today(), toDate?: string): Promise<ClinicClosure[]> {
+  let q = supabase
+    .from("clinic_closures")
+    .select("id, closure_date, branch, kind, open_from, open_to, reason, created_by_name, created_at")
+    .eq("is_deleted", false)
+    .gte("closure_date", fromDate)
+    .order("closure_date", { ascending: true })
+    .limit(200);
+  if (toDate) q = q.lte("closure_date", toDate);
+  const { data, error } = await q;
+  if (error) throw dataLoadError(error);
+  return (data ?? []) as ClinicClosure[];
+}
+
+export async function saveClinicClosure(input: {
+  closure_date: string; branch: "BAJAJ_NAGAR" | "JAGATPURA" | "BOTH"; kind: "FULL" | "HALF";
+  open_from?: string | null; open_to?: string | null; reason?: string | null; created_by_name?: string | null;
+}): Promise<{ success: boolean; error: string | null }> {
+  const { error } = await supabase.from("clinic_closures").insert({
+    closure_date: input.closure_date,
+    branch: input.branch,
+    kind: input.kind,
+    open_from: input.kind === "HALF" ? input.open_from : null,
+    open_to: input.kind === "HALF" ? input.open_to : null,
+    reason: input.reason?.trim() || null,
+    created_by_name: input.created_by_name ?? null,
+  });
+  return { success: !error, error: error?.message ?? null };
+}
+
+export async function removeClinicClosure(id: string): Promise<{ success: boolean; error: string | null }> {
+  const { error } = await supabase.from("clinic_closures").update({ is_deleted: true }).eq("id", id);
+  return { success: !error, error: error?.message ?? null };
+}
+
+export interface ClosureCall {
+  closure: ClinicClosure;
+  appointment: { id: string; patient_id: string | null; patient_name: string | null; mobile: string | null; appointment_date: string; appointment_time: string | null; branch: string | null; appointment_type: string | null; status: string };
+}
+
+/** Booked appointments that fall in an upcoming closure and whose patient has not been told yet. */
+export async function fetchClosureCallList(): Promise<ClosureCall[]> {
+  const closures = await fetchClinicClosures(today());
+  if (closures.length === 0) return [];
+  const dates = Array.from(new Set(closures.map((c) => c.closure_date)));
+  const { data, error } = await supabase
+    .from("appointments")
+    .select("id, patient_id, patient_name, mobile, appointment_date, appointment_time, branch, appointment_type, status, closure_informed_at")
+    .in("appointment_date", dates)
+    .in("status", ACTIVE_APPT_STATUSES)
+    .is("closure_informed_at", null)
+    .order("appointment_date", { ascending: true })
+    .order("appointment_time", { ascending: true })
+    .limit(500);
+  if (error) throw dataLoadError(error);
+  const out: ClosureCall[] = [];
+  for (const a of (data ?? []) as any[]) {
+    const c = closureFor(closures, a.branch ?? "", a.appointment_date);
+    if (c && closureBlocksTime(c, a.appointment_time)) out.push({ closure: c, appointment: a });
+  }
+  return out;
+}
+
+export async function markClosureInformed(appointmentId: string, staffName?: string | null): Promise<{ success: boolean; error: string | null }> {
+  const { error } = await supabase
+    .from("appointments")
+    .update({ closure_informed_at: new Date().toISOString(), closure_informed_by: staffName ?? null })
+    .eq("id", appointmentId);
+  return { success: !error, error: error?.message ?? null };
+}
+
 export interface SlotInfo { time: string; booked: number; capacity: number; vip: boolean; vipNote?: string; full: boolean; capReached: boolean }
 
 // Combines slot config + today's actual bookings + any VIP holds for this
@@ -4658,16 +4744,19 @@ export interface SlotInfo { time: string; booked: number; capacity: number; vip:
 // once hit, every slot for that type/date/branch shows full, on top of the
 // existing per-slot capacity check.
 export async function fetchSlotAvailability(date: string, branch: ApptBranch, type: ApptType = "FOLLOWUP"): Promise<SlotInfo[]> {
-  const [cfg, vip, appts] = await Promise.all([
+  const [cfg, vip, appts, closures] = await Promise.all([
     fetchSlotConfig(),
     fetchVipSlots(),
     fetchAppointments(date),
+    fetchClinicClosures(date, date),
   ]);
   // APPT-016: no slots on a day the branch is closed.
   if (!branchOpenOn(cfg, branch, date)) return [];
   const hours = cfg.hours[branch] ?? DEFAULT_SLOT_CONFIG.hours[branch];
   const typeCfg = cfg.typeConfig[type] ?? DEFAULT_SLOT_CONFIG.typeConfig[type];
-  const times = generateSlots(hours.start, hours.end, typeCfg.slotMinutes);
+  // Clinic band / half day (18 Dec 2026): none on a closed day, only the
+  // open window on a half day.
+  const times = filterTimesForClosure(generateSlots(hours.start, hours.end, typeCfg.slotMinutes), closureFor(closures, branch, date));
   const activeAppts = appts.rows.filter((a) => a.branch === branch && a.status !== "Cancelled");
   const activeOfType = activeAppts.filter((a) => (a.appointment_type ?? "FOLLOWUP") === type);
   const dailyCap = typeCfg.dailyCap[branch];
@@ -7340,28 +7429,44 @@ export async function fetchHiddenCardNumbers(): Promise<HiddenCard[]> {
 export async function fetchCardIndex(): Promise<Record<string, CardIndexPatient[]>> {
   const PAGE = 1000;
   const bySeries: Record<string, CardIndexPatient[]> = {};
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from("patients")
-      .select("id,name,mobile,patient_code,card_series,card_register,card_number,lifetime_visits")
-      .eq("is_deleted", false)
-      .not("card_series", "is", null)
-      .not("card_register", "is", null)
-      .not("card_number", "is", null)
-      // Stable order — paging with .range() over an unordered query can
-      // skip or repeat rows between pages.
-      .order("id", { ascending: true })
-      .range(from, from + PAGE - 1);
+  // PERF-029 (18 Dec 2026): ~12,000 carded patients were fetched as 13
+  // pages one after another (~10 s). Count first, then fetch every page at
+  // the same time. Stable order (by id) so parallel pages never skip or
+  // repeat rows; one extra page covers rows added between count and fetch.
+  const { count, error: countError } = await supabase
+    .from("patients")
+    .select("id", { count: "exact", head: true })
+    .eq("is_deleted", false)
+    .not("card_series", "is", null)
+    .not("card_register", "is", null)
+    .not("card_number", "is", null);
+  if (countError) throw dataLoadError(countError);
+  const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE) + 1);
+  const results = await Promise.all(
+    Array.from({ length: pages }, (_, i) =>
+      supabase
+        .from("patients")
+        .select("id,name,mobile,patient_code,card_series,card_register,card_number,lifetime_visits")
+        .eq("is_deleted", false)
+        .not("card_series", "is", null)
+        .not("card_register", "is", null)
+        .not("card_number", "is", null)
+        .order("id", { ascending: true })
+        .range(i * PAGE, i * PAGE + PAGE - 1),
+    ),
+  );
+  const seen = new Set<string>();
+  for (const { data, error } of results) {
     if (error) throw dataLoadError(error);
-    if (!data || data.length === 0) break;
-    for (const p of data as any[]) {
+    for (const p of (data ?? []) as any[]) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
       const series = p.card_series as string;
       (bySeries[series] ??= []).push({
         id: p.id, name: p.name, mobile: p.mobile, patient_code: p.patient_code,
         card_register: p.card_register, card_number: p.card_number, lifetime_visits: p.lifetime_visits ?? 0,
       });
     }
-    if (data.length < PAGE) break;
   }
   for (const series of Object.keys(bySeries)) {
     bySeries[series].sort((a, b) => {
