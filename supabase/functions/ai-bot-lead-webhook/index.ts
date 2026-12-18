@@ -194,7 +194,7 @@ Deno.serve(async (req) => {
 
     const f = {
       patient_name: findValue(body, ["patient_name"]) ?? findValue(body, ["name", "userName", "user_name", "contactName", "fullName"]),
-      patient_mobile: findValue(body, ["patient_mobile"]),
+      patient_mobile: findValue(body, ["patient_mobile", "mobile_number", "call_mobile", "alternate_mobile"]),
       health_concern: findValue(body, ["health_concern"]),
       patient_for: findValue(body, ["patient_for"]),
       since_when: findValue(body, ["since_when"]),
@@ -204,6 +204,10 @@ Deno.serve(async (req) => {
       preferred_slot: findValue(body, ["preferred_slot"]),
       summary: findValue(body, ["summary", "lead_summary", "requirement", "need"]),
     };
+    // 18 Dec 2026 test: when no patient name was given yet, Kanha once
+    // pushed its own name ("Kanha") as the patient. Drop exactly that (a
+    // real patient with a full name like "Kanha Sharma" is kept).
+    if (f.patient_name && /^\s*kanha\s*(\(ai\))?\s*$/i.test(f.patient_name)) f.patient_name = null;
     const waPhone = tenDigits(findValue(body, ["phone", "phoneNumber", "phone_number", "mobile", "wa_id", "whatsapp", "waId", "contactPhone", "from"]));
     // "Yahi number" or no digits -> the WhatsApp number itself.
     const callMobile = tenDigits(f.patient_mobile) ?? waPhone;
@@ -296,13 +300,19 @@ Deno.serve(async (req) => {
       if (t.startsWith("follow-up") || t.startsWith("follow up") || t.startsWith("followup")) return "FOLLOWUP";
       return "NEW_PATIENT";
     };
-    const samePatient = (o: { patient_name: string | null; health_concern: string | null }) => {
+    const samePatient = (o: { patient_name: string | null; health_concern: string | null; updated_at?: string | null }) => {
       // Never fold a "staff needed" / payment / follow-up push into an
       // appointment card (or the other way round): it would overwrite the
       // card's real health concern.
       if (f.health_concern && kindOf(o.health_concern) !== kindOf(f.health_concern)) return false;
       const a = norm(o.patient_name), b = norm(f.patient_name);
       if (a && b) return a === b || a.split(" ")[0] === b.split(" ")[0];
+      // 18 Dec 2026 test: Kanha pushes the problem first ("Ghutno me dard
+      // (Mummy)", no name yet), then the name with reworded details ("Knee
+      // pain", "Shanti Devi"). A card that still has no name and was touched
+      // in the last 30 minutes is that same conversation: fill it in instead
+      // of making a second card.
+      if (!a && Date.now() - new Date(o.updated_at ?? 0).getTime() < 30 * 60_000) return true;
       const c = norm(o.health_concern), d = norm(f.health_concern);
       return !c || !d || c === d || c.includes(d) || d.includes(c);
     };
