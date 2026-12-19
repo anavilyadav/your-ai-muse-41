@@ -55,7 +55,7 @@ function RegisterUploadPage() {
   const open = () => {
     const r = registerInput.trim();
     if (!/^\d{1,3}$/.test(r)) return toast.error("Register number likho, jaise 82");
-    setRegister(String(Number(r)));
+    setRegister(String(Number(r)).padStart(2, "0"));
   };
 
   return (
@@ -111,7 +111,10 @@ function RegisterUploadPage() {
                     <div className="min-w-0">
                       <div className="text-[13.5px] font-bold text-primary">{series}-{register}-{r.number}</div>
                       {r.patient ? (
-                        <div className="text-[12.5px] text-foreground truncate">{r.patient.name}</div>
+                        <>
+                          <div className="text-[12.5px] text-foreground truncate">{r.patient.name}{r.patient.mobile && <span className="text-muted-foreground"> · {r.patient.mobile}</span>}</div>
+                          {r.patient.nowCard && <div className="text-[11px] font-bold text-accent-foreground">Ab naya card: {r.patient.nowCard} — photo usi patient me judegi</div>}
+                        </>
                       ) : (
                         <div className="text-[12px] font-bold text-destructive">App me patient nahi — paper alag rakho</div>
                       )}

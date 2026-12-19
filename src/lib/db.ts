@@ -8222,27 +8222,40 @@ export async function fetchDocNamePreview(patientId: string, paperDate: string, 
 // Staff take one physical card register (e.g. B-82) and photograph every
 // patient's papers in card order. One row per card number 1..highest, with
 // how many documents that patient already has; numbers with no patient in
-// the app come back with patient = null. No contact details are returned.
+// the app come back with patient = null. Mobile shown next to the name
+// (owner ask, 19 Dec 2026).
 export interface RegisterUploadRow {
   number: string; // "01", "02", …
-  patient: { id: string; name: string } | null;
+  /** nowCard: set when this paper belongs to a patient who has since got a
+   * new card (the old number is in patients.old_cards). */
+  patient: { id: string; name: string; mobile?: string | null; nowCard?: string | null } | null;
   docs: number;
   lastDocAt: string | null;
 }
 
 export async function fetchRegisterForUpload(series: string, register: string): Promise<RegisterUploadRow[]> {
   const s = series.trim().toUpperCase();
-  const r = String(Number(register.trim())); // "082" -> "82"
-  if (!s || r === "NaN") return [];
-  const { data: pats, error } = await supabase
-    .from("patients")
-    .select("id, name, card_number")
-    .eq("is_deleted", false)
-    .eq("card_series", s)
-    .eq("card_register", r)
-    .limit(500);
-  if (error) throw dataLoadError(error);
-  const list = (pats ?? []) as { id: string; name: string; card_number: string | null }[];
+  const n = Number(register.trim());
+  if (!s || !Number.isFinite(n) || n <= 0) return [];
+  // Registers are stored two-digit ("04", "82"); "4", "04", "004" all mean 04.
+  const r = String(n).padStart(2, "0");
+  // Patients get a new card every 7–8 years; the old number stays in
+  // old_cards ("B-04-39"). An old register's paper must still find them.
+  const oldKeys = Array.from({ length: 200 }, (_, i) => `${s}-${r}-${String(i + 1).padStart(2, "0")}`);
+  const [cur, old] = await Promise.all([
+    supabase.from("patients").select("id, name, mobile, card_number").eq("is_deleted", false).eq("card_series", s).eq("card_register", r).limit(500),
+    supabase.from("patients").select("id, name, mobile, card_series, card_register, card_number, old_cards").eq("is_deleted", false).overlaps("old_cards", oldKeys).limit(500),
+  ]);
+  if (cur.error) throw dataLoadError(cur.error);
+  if (old.error) throw dataLoadError(old.error);
+  const list = ((cur.data ?? []) as { id: string; name: string; mobile: string | null; card_number: string | null }[]).map((p) => ({ ...p, nowCard: null as string | null }));
+  const prefix = `${s}-${r}-`;
+  for (const p of (old.data ?? []) as any[]) {
+    for (const oc of (p.old_cards ?? []) as string[]) {
+      if (!oc.startsWith(prefix)) continue;
+      list.push({ id: p.id, name: p.name, mobile: p.mobile ?? null, card_number: oc.slice(prefix.length), nowCard: formatCardNumber(p.card_series, p.card_register, p.card_number) });
+    }
+  }
   const ids = list.map((p) => p.id);
   const counts = new Map<string, { n: number; last: string | null }>();
   for (let i = 0; i < ids.length; i += 150) {
@@ -8259,24 +8272,30 @@ export async function fetchRegisterForUpload(series: string, register: string): 
       counts.set(d.patient_id, c);
     }
   }
+  // Numbers may carry a letter ("30A", "30B" share one paper slot), so
+  // order and gaps go by the leading digits; the label stays as stored.
   const byNumber = new Map<number, typeof list>();
+  const odd: typeof list = [];
   let max = 0;
   for (const p of list) {
-    const n = Number(p.card_number);
-    if (!Number.isFinite(n) || n <= 0) continue;
+    const m = /^(\d+)/.exec((p.card_number ?? "").trim());
+    const n = m ? Number(m[1]) : NaN;
+    if (!Number.isFinite(n) || n <= 0) { odd.push(p); continue; }
     max = Math.max(max, n);
     (byNumber.get(n) ?? byNumber.set(n, []).get(n)!).push(p);
   }
+  const label = (raw: string | null, n: number) => (/^\d+$/.test(raw ?? "") ? String(n).padStart(2, "0") : `${String(n).padStart(2, "0")}${(raw ?? "").replace(/^\d+/, "")}`);
+  const row = (p: (typeof list)[number], num: string): RegisterUploadRow => {
+    const c = counts.get(p.id);
+    return { number: num, patient: { id: p.id, name: p.name, mobile: p.mobile, nowCard: p.nowCard }, docs: c?.n ?? 0, lastDocAt: c?.last ?? null };
+  };
   const rows: RegisterUploadRow[] = [];
   for (let n = 1; n <= max; n++) {
-    const num = String(n).padStart(2, "0");
-    const hits = byNumber.get(n) ?? [];
-    if (hits.length === 0) rows.push({ number: num, patient: null, docs: 0, lastDocAt: null });
-    for (const p of hits) {
-      const c = counts.get(p.id);
-      rows.push({ number: num, patient: { id: p.id, name: p.name }, docs: c?.n ?? 0, lastDocAt: c?.last ?? null });
-    }
+    const hits = (byNumber.get(n) ?? []).sort((a, b) => (a.card_number ?? "").localeCompare(b.card_number ?? ""));
+    if (hits.length === 0) rows.push({ number: String(n).padStart(2, "0"), patient: null, docs: 0, lastDocAt: null });
+    for (const p of hits) rows.push(row(p, label(p.card_number, n)));
   }
+  for (const p of odd) rows.push(row(p, p.card_number ?? "?"));
   return rows;
 }
 
