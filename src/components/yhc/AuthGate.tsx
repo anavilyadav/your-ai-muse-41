@@ -39,7 +39,12 @@ export function AuthGate({ allow, permKey, children }: { allow: Role[]; permKey?
       return;
     }
     if (role && (!allow.includes(role) || !permOk)) {
-      navigate({ to: roleHome(role), replace: true });
+      // 19 Dec 2026: a helper given only Register Upload (their normal home
+      // switched off) lands there instead of bouncing on a closed home page.
+      const home = roleHome(role);
+      const helper = permKey !== "registerUpload" && ["RECP1", "RECP2", "CASE_DR"].includes(role) && hasReceptionPermission("registerUpload");
+      const atHome = typeof window !== "undefined" && window.location.pathname === home;
+      navigate({ to: helper && atHome ? "/register-upload" : home, replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, profileLoadFailed, role, allowKey, permOk, navigate]);

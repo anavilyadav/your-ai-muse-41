@@ -1,5 +1,6 @@
 import { DayHeader } from "@/components/yhc/DayHeader";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { RegisterUploadLink } from "@/components/yhc/RegisterUploadLink";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -218,6 +219,7 @@ function CaseBoardPage() {
   return (
     <DoctorShell title="My Cases" subtitle="Contact details hidden" showLogout nav="case">
       <FlowBar branch={branchScope} />
+      <RegisterUploadLink />
 
       <div className="rounded-2xl bg-primary text-primary-foreground p-3.5 flex items-center justify-between">
         <div>

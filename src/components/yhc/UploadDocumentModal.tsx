@@ -30,18 +30,25 @@ export function UploadDocumentModal({
   onClose,
   onUploaded,
   initialType = "Follow-up Notes",
+  cameraOnly = false,
+  heading,
 }: {
   patientId: string;
   onClose: () => void;
   onUploaded: () => void;
   initialType?: DocType;
+  /** Register Upload (19 Dec 2026): only the in-app camera — no gallery
+   * picker, camera opens at once, photos never touch the phone's gallery
+   * and cannot be long-pressed to save. */
+  cameraOnly?: boolean;
+  heading?: string;
 }) {
   const { user } = useAuth();
   const [docType, setDocType] = useState<DocType>(initialType);
   const [note, setNote] = useState("");
   const [paperDate, setPaperDate] = useState(() => today());
   const [cropEach, setCropEach] = useState(true);
-  const [camera, setCamera] = useState(false);
+  const [camera, setCamera] = useState(cameraOnly);
   const [saving, setSaving] = useState(false);
   const preview = useQuery({
     queryKey: ["doc-name-preview", patientId, paperDate, docType],
@@ -163,7 +170,7 @@ export function UploadDocumentModal({
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center">
       <div className="w-full max-w-[430px] bg-background rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-extrabold text-primary text-lg">Upload Document{ready.length > 1 ? "s" : ""}</h2>
+          <h2 className="font-extrabold text-primary text-lg">{heading ?? `Upload Document${ready.length > 1 ? "s" : ""}`}</h2>
           <button onClick={onClose} aria-label="Band karo" className="h-8 w-8 grid place-items-center rounded-full bg-muted"><X className="h-4 w-4" /></button>
         </div>
         <div className="flex flex-col gap-3">
@@ -213,7 +220,14 @@ export function UploadDocumentModal({
             <div className="flex flex-wrap gap-2">
               {ready.map((r, i) => (
                 <div key={i} className="relative">
-                  <img src={r.preview} alt={`Photo ${i + 1}`} className={"h-20 w-20 rounded-lg border border-border object-contain bg-muted" + (turningIdx === i ? " opacity-40" : "")} />
+                  <img
+                    src={r.preview}
+                    alt={`Photo ${i + 1}`}
+                    draggable={false}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={{ WebkitTouchCallout: "none", userSelect: "none" } as React.CSSProperties}
+                    className={"h-20 w-20 rounded-lg border border-border object-contain bg-muted" + (turningIdx === i ? " opacity-40" : "")}
+                  />
                   <button
                     type="button"
                     onClick={() => void rotateReady(i)}
@@ -244,9 +258,10 @@ export function UploadDocumentModal({
             className="w-full rounded-2xl bg-primary text-primary-foreground p-4 text-center flex flex-col items-center gap-1"
           >
             <Camera className="h-6 w-6" />
-            <span className="text-sm font-bold">Camera se scan karo (A4 border)</span>
+            <span className="text-sm font-bold">{cameraOnly && ready.length > 0 ? "Aur photo kheencho" : "Camera se scan karo (A4 border)"}</span>
             <span className="text-[11px] opacity-80">Paper border me rakho — photo apne-aap khinchegi, sab ek jaisi A4</span>
           </button>
+          {!cameraOnly && (<>
           <label className="w-full rounded-2xl border-2 border-dashed border-accent bg-accent/10 p-5 text-center flex flex-col items-center gap-2 cursor-pointer">
             <input
               type="file"
@@ -263,6 +278,7 @@ export function UploadDocumentModal({
             <input type="checkbox" checked={cropEach} onChange={(e) => setCropEach(e.target.checked)} className="h-4 w-4 mt-0.5" />
             <span>Har photo ka kinaara adjust karna (crop) <span className="font-normal text-muted-foreground">— bahut saare paper ho to hata do, seedha jud jayenge</span></span>
           </label>
+          </>)}
 
           <input
             value={note}

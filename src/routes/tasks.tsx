@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AuthGate } from "@/components/yhc/AuthGate";
-import { BarChart3, CalendarDays, ChevronRight, IndianRupee, PhoneCall, Truck, Users, ClipboardList, Package } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronRight, IndianRupee, PhoneCall, Truck, Users, ClipboardList, Package, BookOpen } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { MobileShell } from "@/components/yhc/MobileShell";
 
 export const Route = createFileRoute("/tasks")({
@@ -13,6 +14,7 @@ export const Route = createFileRoute("/tasks")({
 });
 
 function TasksPage() {
+  const { hasReceptionPermission } = useAuth();
   return (
     <MobileShell title="Reception Tasks" subtitle="Today" showBack>
       {/* Shortcuts */}
@@ -25,6 +27,9 @@ function TasksPage() {
         <ShortcutLink to="/outstanding" icon={IndianRupee} title="Outstanding Dues" sub="Pending payments — call/WhatsApp worklist" />
         <ShortcutLink to="/purchase-orders" icon={Package} title="Purchase Orders" sub="Vendor se mangwana — order + saman aane pe entry" />
         <ShortcutLink to="/owner/case-tracking" icon={ClipboardList} title="Case Tracking" sub="Online + walk-in — jo abhi discuss nahi hua" />
+        {hasReceptionPermission("registerUpload") && (
+          <ShortcutLink to="/register-upload" icon={BookOpen} title="Register Upload" sub="Register uthao — har patient ke paper ki photo" />
+        )}
       </div>
     </MobileShell>
   );

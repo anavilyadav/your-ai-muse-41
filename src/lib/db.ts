@@ -8218,6 +8218,68 @@ export async function fetchDocNamePreview(patientId: string, paperDate: string, 
   return { card, nextSeq: top + 1 };
 }
 
+// ---------- Register Upload (19 Dec 2026, Dr. Yadav) ----------
+// Staff take one physical card register (e.g. B-82) and photograph every
+// patient's papers in card order. One row per card number 1..highest, with
+// how many documents that patient already has; numbers with no patient in
+// the app come back with patient = null. No contact details are returned.
+export interface RegisterUploadRow {
+  number: string; // "01", "02", …
+  patient: { id: string; name: string } | null;
+  docs: number;
+  lastDocAt: string | null;
+}
+
+export async function fetchRegisterForUpload(series: string, register: string): Promise<RegisterUploadRow[]> {
+  const s = series.trim().toUpperCase();
+  const r = String(Number(register.trim())); // "082" -> "82"
+  if (!s || r === "NaN") return [];
+  const { data: pats, error } = await supabase
+    .from("patients")
+    .select("id, name, card_number")
+    .eq("is_deleted", false)
+    .eq("card_series", s)
+    .eq("card_register", r)
+    .limit(500);
+  if (error) throw dataLoadError(error);
+  const list = (pats ?? []) as { id: string; name: string; card_number: string | null }[];
+  const ids = list.map((p) => p.id);
+  const counts = new Map<string, { n: number; last: string | null }>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data: docs, error: dErr } = await supabase
+      .from("patient_documents")
+      .select("patient_id, created_at")
+      .in("patient_id", ids.slice(i, i + 150))
+      .limit(5000);
+    if (dErr) throw dataLoadError(dErr);
+    for (const d of (docs ?? []) as any[]) {
+      const c = counts.get(d.patient_id) ?? { n: 0, last: null };
+      c.n++;
+      if (d.created_at && (!c.last || d.created_at > c.last)) c.last = d.created_at;
+      counts.set(d.patient_id, c);
+    }
+  }
+  const byNumber = new Map<number, typeof list>();
+  let max = 0;
+  for (const p of list) {
+    const n = Number(p.card_number);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    max = Math.max(max, n);
+    (byNumber.get(n) ?? byNumber.set(n, []).get(n)!).push(p);
+  }
+  const rows: RegisterUploadRow[] = [];
+  for (let n = 1; n <= max; n++) {
+    const num = String(n).padStart(2, "0");
+    const hits = byNumber.get(n) ?? [];
+    if (hits.length === 0) rows.push({ number: num, patient: null, docs: 0, lastDocAt: null });
+    for (const p of hits) {
+      const c = counts.get(p.id);
+      rows.push({ number: num, patient: { id: p.id, name: p.name }, docs: c?.n ?? 0, lastDocAt: c?.last ?? null });
+    }
+  }
+  return rows;
+}
+
 export async function uploadPatientDocument(
   patientId: string,
   docType: DocType,

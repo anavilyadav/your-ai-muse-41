@@ -21,6 +21,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as OutstandingRouteImport } from './routes/outstanding'
 import { Route as PurchaseOrdersRouteImport } from './routes/purchase-orders'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as RegisterUploadRouteImport } from './routes/register-upload'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SummaryRouteImport } from './routes/summary'
@@ -123,6 +124,11 @@ const PurchaseOrdersRoute = PurchaseOrdersRouteImport.update({
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterUploadRoute = RegisterUploadRouteImport.update({
+  id: '/register-upload',
+  path: '/register-upload',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetRoute = ResetRouteImport.update({
@@ -354,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/outstanding': typeof OutstandingRoute
   '/purchase-orders': typeof PurchaseOrdersRoute
   '/register': typeof RegisterRoute
+  '/register-upload': typeof RegisterUploadRoute
   '/reset': typeof ResetRoute
   '/search': typeof SearchRoute
   '/summary': typeof SummaryRoute
@@ -411,6 +418,7 @@ export interface FileRoutesByTo {
   '/outstanding': typeof OutstandingRoute
   '/purchase-orders': typeof PurchaseOrdersRoute
   '/register': typeof RegisterRoute
+  '/register-upload': typeof RegisterUploadRoute
   '/reset': typeof ResetRoute
   '/search': typeof SearchRoute
   '/summary': typeof SummaryRoute
@@ -469,6 +477,7 @@ export interface FileRoutesById {
   '/outstanding': typeof OutstandingRoute
   '/purchase-orders': typeof PurchaseOrdersRoute
   '/register': typeof RegisterRoute
+  '/register-upload': typeof RegisterUploadRoute
   '/reset': typeof ResetRoute
   '/search': typeof SearchRoute
   '/summary': typeof SummaryRoute
@@ -528,6 +537,7 @@ export interface FileRouteTypes {
     | '/outstanding'
     | '/purchase-orders'
     | '/register'
+    | '/register-upload'
     | '/reset'
     | '/search'
     | '/summary'
@@ -585,6 +595,7 @@ export interface FileRouteTypes {
     | '/outstanding'
     | '/purchase-orders'
     | '/register'
+    | '/register-upload'
     | '/reset'
     | '/search'
     | '/summary'
@@ -642,6 +653,7 @@ export interface FileRouteTypes {
     | '/outstanding'
     | '/purchase-orders'
     | '/register'
+    | '/register-upload'
     | '/reset'
     | '/search'
     | '/summary'
@@ -700,6 +712,7 @@ export interface RootRouteChildren {
   OutstandingRoute: typeof OutstandingRoute
   PurchaseOrdersRoute: typeof PurchaseOrdersRoute
   RegisterRoute: typeof RegisterRoute
+  RegisterUploadRoute: typeof RegisterUploadRoute
   ResetRoute: typeof ResetRoute
   SearchRoute: typeof SearchRoute
   SummaryRoute: typeof SummaryRoute
@@ -829,6 +842,13 @@ declare module '@tanstack/react-router' {
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register-upload': {
+      id: '/register-upload'
+      path: '/register-upload'
+      fullPath: '/register-upload'
+      preLoaderRoute: typeof RegisterUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset': {
@@ -1148,6 +1168,7 @@ const rootRouteChildren: RootRouteChildren = {
   OutstandingRoute: OutstandingRoute,
   PurchaseOrdersRoute: PurchaseOrdersRoute,
   RegisterRoute: RegisterRoute,
+  RegisterUploadRoute: RegisterUploadRoute,
   ResetRoute: ResetRoute,
   SearchRoute: SearchRoute,
   SummaryRoute: SummaryRoute,

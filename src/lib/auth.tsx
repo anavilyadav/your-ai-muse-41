@@ -41,6 +41,9 @@ export const RECEPTION_SCREENS: { key: string; label: string }[] = [
   // designed-for" note on keeping this narrow enough for a future
   // call-only role to be carved out of just this screen.
   { key: "callDesk", label: "Call Desk" },
+  // Register Upload (19 Dec 2026): OFF for every role by default (role
+  // switches saved false); the Owner turns it ON per person.
+  { key: "registerUpload", label: "Register Upload (purani files ki photo)" },
 ];
 
 // 04 Aug 2026 — Operational Manual Part 7B: Owner wanted the same
@@ -55,6 +58,7 @@ export const CASE_DR_SCREENS: { key: string; label: string }[] = [
   { key: "caseForm", label: "Case Taking Form" },
   { key: "caseReference", label: "Reference Performa" },
   { key: "complaints", label: "Complaint Calls" },
+  { key: "registerUpload", label: "Register Upload (purani files ki photo)" },
 ];
 
 export const DOCTOR_SCREENS: { key: string; label: string }[] = [

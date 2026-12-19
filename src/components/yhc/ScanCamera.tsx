@@ -249,7 +249,7 @@ export function ScanCamera({ onClose, onDone }: { onClose: () => void; onDone: (
         <div className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto">
           {shots.map((s, i) => (
             <div key={s.url} className="relative shrink-0">
-              <img src={s.url} alt={`Scan ${i + 1}`} className="h-12 w-9 rounded object-cover border border-white/30" />
+              <img src={s.url} alt={`Scan ${i + 1}`} draggable={false} onContextMenu={(e) => e.preventDefault()} style={{ WebkitTouchCallout: "none", userSelect: "none" }} className="h-12 w-9 rounded object-cover border border-white/30" />
               <button
                 onClick={() => setShots((all) => all.filter((_, k) => k !== i))}
                 aria-label={`Scan ${i + 1} hatao`}
