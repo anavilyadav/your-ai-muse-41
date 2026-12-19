@@ -3402,6 +3402,10 @@ async function compressImageForUpload(
 ): Promise<File> {
   const { maxDim = 1600, quality = 0.72, documentMode = false } = opts;
   if (typeof window === "undefined" || (!file.type.startsWith("image/") && !looksLikeHeic(file))) return file;
+  // Pages from the in-app A4 camera (ScanCamera, "scan-*.jpg") are already
+  // cleaned and sized; brightening them a second time here washed out light
+  // ink (B-02-03, 19 Dec 2026) and shrinking them lost detail — upload as is.
+  if (/^scan-\d+\.jpg$/.test(file.name) && file.type === "image/jpeg") return file;
   try {
     const bitmap = await toBitmap(file);
     const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));

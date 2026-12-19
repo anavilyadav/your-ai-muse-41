@@ -125,7 +125,7 @@ export function ScanCamera({ onClose, onDone }: { onClose: () => void; onDone: (
         }
       }
     }
-    const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.9));
+    const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.85));
     if (!blob) return;
     const file = new File([blob], `scan-${Date.now()}.jpg`, { type: "image/jpeg" });
     setShots((s) => [...s, { file, url: URL.createObjectURL(file) }]);

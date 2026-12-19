@@ -70,14 +70,23 @@ export function removeShadows(d: Uint8ClampedArray, W: number, H: number): void 
   }
 
   // 3. divide each pixel by the lighting at its spot (blended between cell
-  //    centres), push near-white to white, deepen the ink and take out a
-  //    little colour cast
+  //    centres): paper comes out 1.0, ink below it. Then a tone curve turns
+  //    paper (and its grain) white and makes even thin, light ballpoint
+  //    writing clearly dark (19 Dec trial feedback: B-02-03 came out too
+  //    faint), and a little colour cast is taken out.
   const x0s = new Int32Array(W), x1s = new Int32Array(W), fxs = new Float32Array(W);
   for (let x = 0; x < W; x++) {
     let gx = (x + 0.5) / CELL - 0.5; if (gx < 0) gx = 0; if (gx > sw - 1) gx = sw - 1;
     x0s[x] = gx | 0; x1s[x] = Math.min(sw - 1, (gx | 0) + 1); fxs[x] = gx - (gx | 0);
   }
-  const curve = (t: number) => 255 - Math.max(0, 255 - t - 10) * 1.5;
+  const LUT_N = 1024, LUT_MAX = 1.25;
+  const lut = new Float32Array(LUT_N + 1);
+  for (let j = 0; j <= LUT_N; j++) lut[j] = toneCurve((j / LUT_N) * LUT_MAX);
+  const tone = (v: number, L: number) => {
+    let j = ((v / L) * (LUT_N / LUT_MAX)) | 0;
+    if (j > LUT_N) j = LUT_N;
+    return lut[j];
+  };
   for (let y = 0, p = 0; y < H; y++) {
     let gy = (y + 0.5) / CELL - 0.5; if (gy < 0) gy = 0; if (gy > sh - 1) gy = sh - 1;
     const y0 = (gy | 0) * sw, y1 = Math.min(sh - 1, (gy | 0) + 1) * sw, fy = gy - (gy | 0);
@@ -86,11 +95,21 @@ export function removeShadows(d: Uint8ClampedArray, W: number, H: number): void 
       const a = (y0 + x0s[x]) * 3, b = (y0 + x1s[x]) * 3, c = (y1 + x0s[x]) * 3, e = (y1 + x1s[x]) * 3;
       const w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
       const i = p << 2;
-      const R = curve((d[i] * 255) / (bg[a] * w00 + bg[b] * w01 + bg[c] * w10 + bg[e] * w11));
-      const G = curve((d[i + 1] * 255) / (bg[a + 1] * w00 + bg[b + 1] * w01 + bg[c + 1] * w10 + bg[e + 1] * w11));
-      const B = curve((d[i + 2] * 255) / (bg[a + 2] * w00 + bg[b + 2] * w01 + bg[c + 2] * w10 + bg[e + 2] * w11));
+      const R = tone(d[i], bg[a] * w00 + bg[b] * w01 + bg[c] * w10 + bg[e] * w11);
+      const G = tone(d[i + 1], bg[a + 1] * w00 + bg[b + 1] * w01 + bg[c + 1] * w10 + bg[e + 1] * w11);
+      const B = tone(d[i + 2], bg[a + 2] * w00 + bg[b + 2] * w01 + bg[c + 2] * w10 + bg[e + 2] * w11);
       const lum = (R * 0.3 + G * 0.59 + B * 0.11) * 0.2;
       d[i] = R * 0.8 + lum; d[i + 1] = G * 0.8 + lum; d[i + 2] = B * 0.8 + lum; // Uint8Clamped clamps
     }
   }
+}
+
+// r = pixel / paper brightness (1 = bare paper). At or above PAPER it is
+// white; below it the value falls steeply, so faint ink (r about 0.75-0.85)
+// lands mid-to-dark grey instead of near white.
+const PAPER = 0.92, INK = 0.25, GAMMA = 2.2;
+export function toneCurve(r: number): number {
+  if (r >= PAPER) return 255;
+  if (r <= INK) return 0;
+  return 255 * Math.pow((r - INK) / (PAPER - INK), GAMMA);
 }

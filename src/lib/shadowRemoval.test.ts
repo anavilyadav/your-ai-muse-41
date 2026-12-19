@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { removeShadows } from "./shadowRemoval";
+import { removeShadows, toneCurve } from "./shadowRemoval";
 
 // a page whose right half sits in a soft shadow, with dark "ink" lines on both halves
 function page(W: number, H: number) {
@@ -37,5 +37,11 @@ describe("removeShadows", () => {
     const d = page(W, H);
     removeShadows(d, W, H);
     expect(d[3]).toBe(255);
+  });
+  it("keeps faint ballpoint ink readable (B-02-03 feedback)", () => {
+    // ink only 20% darker than the paper must come out clearly grey, not white
+    expect(toneCurve(0.8)).toBeLessThan(170);
+    expect(toneCurve(0.95)).toBe(255);
+    expect(toneCurve(0.5)).toBeLessThan(40);
   });
 });
