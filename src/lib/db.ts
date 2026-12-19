@@ -7268,7 +7268,16 @@ export async function searchPatients(term: string) {
   if (error) throw dataLoadError(error);
   // Best match first (exact card, then mobile, then names starting with the
   // term), each screen can re-sort with its sort chips.
-  return sortPatients((data ?? []) as DBPatient[], "best", t);
+  const exact = sortPatients((data ?? []) as DBPatient[], "best", t);
+  // Spelling-tolerant names (19 Dec 2026: "Shaifi" must find "Shefi",
+  // "Jahnvi" -> "Janhvi"; migration 0126). Only for a typed name, and only
+  // when the exact search found little; extras go after the exact rows.
+  if (exact.length < 10 && /^[a-z .]+$/i.test(t) && t.replace(/[^a-z]/gi, "").length >= 3) {
+    const { data: fz } = await supabase.rpc("search_patients_fuzzy", { term: t, max_rows: 30 });
+    const seen = new Set(exact.map((p) => p.id));
+    for (const p of (fz ?? []) as DBPatient[]) if (!seen.has(p.id)) { exact.push(p); seen.add(p.id); }
+  }
+  return exact;
 }
 
 // Owner-only browsable master list (13 Aug 2026) — distinct from
