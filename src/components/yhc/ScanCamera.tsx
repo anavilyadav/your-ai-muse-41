@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Check, RectangleHorizontal, RectangleVertical, X, Zap, ZapOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { removeShadows } from "@/lib/shadowRemoval";
 
 // In-app paper camera (21 Nov 2026, Dr. Yadav): photos were clicked first
 // and "scanned" afterwards, so staff only saw the result once it was
@@ -11,6 +12,9 @@ import { cn } from "@/lib/utils";
 // saved — and every page is cut to the same A4 size. With "Auto" on, the
 // photo is taken by itself once a paper fills the border and the phone is
 // held still; the round button always takes it by hand.
+// 19 Dec 2026 (trial): in "Scan look" every saved page also goes through
+// shadow removal (src/lib/shadowRemoval.ts), so the shadow of the phone or
+// the hand comes out white. "Asli rang" saves the photo untouched.
 
 const A4 = 297 / 210; // height : width of an A4 sheet
 const OUT_W = 1654; // A4 at 200 dpi — readable handwriting, same size every page
@@ -107,8 +111,20 @@ export function ScanCamera({ onClose, onDone }: { onClose: () => void; onDone: (
     canvas.height = landscape ? OUT_W : OUT_H;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    if (look === "scan" && "filter" in ctx) (ctx as any).filter = SCAN_FILTER;
     ctx.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, canvas.width, canvas.height);
+    if (look === "scan") {
+      try {
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        removeShadows(img.data, canvas.width, canvas.height);
+        ctx.putImageData(img, 0, 0);
+      } catch {
+        // phone ran out of memory etc. — fall back to the old scan look
+        if ("filter" in ctx) {
+          (ctx as any).filter = SCAN_FILTER;
+          ctx.drawImage(v, r.sx, r.sy, r.sw, r.sh, 0, 0, canvas.width, canvas.height);
+        }
+      }
+    }
     const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.9));
     if (!blob) return;
     const file = new File([blob], `scan-${Date.now()}.jpg`, { type: "image/jpeg" });
