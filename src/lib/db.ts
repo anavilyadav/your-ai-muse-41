@@ -7294,7 +7294,7 @@ export async function fetchPatientsTotalCount(): Promise<number> {
 
 export type RemoteFilter = "ONLINE" | "COURIER" | "ANY";
 
-export async function fetchPatientsPage(limit: number, search?: string, remote?: RemoteFilter, sort: PatientSort = "name"): Promise<PatientListPage> {
+export async function fetchPatientsPage(limit: number, search?: string, remote?: RemoteFilter, sort: PatientSort = "name", dir: "normal" | "ulta" = "normal"): Promise<PatientListPage> {
   let q = supabase.from("patients").select("*").eq("is_deleted", false);
   if (remote === "ONLINE") q = q.eq("is_online", true);
   else if (remote === "COURIER") q = q.eq("uses_courier", true);
@@ -7322,10 +7322,12 @@ export async function fetchPatientsPage(limit: number, search?: string, remote?:
   // Sort chips (30 Oct 2026): the order is applied in the database so
   // "load more" pages continue the same order. "Best match" ranks the
   // loaded rows by how closely they match the typed term.
-  if (sort === "card") q = q.order("card_series", { ascending: true, nullsFirst: false }).order("card_register", { ascending: true, nullsFirst: false }).order("card_number", { ascending: true, nullsFirst: false });
-  else if (sort === "recent") q = q.order("last_visit_date", { ascending: false, nullsFirst: false });
-  else if (sort === "visits") q = q.order("lifetime_visits", { ascending: false, nullsFirst: false });
-  const { data, error } = await q.order("name", { ascending: true }).limit(limit);
+  // "ulta" (19 Dec 2026) flips the chosen order; blanks stay at the end.
+  const up = dir !== "ulta";
+  if (sort === "card") q = q.order("card_series", { ascending: up, nullsFirst: false }).order("card_register", { ascending: up, nullsFirst: false }).order("card_number", { ascending: up, nullsFirst: false });
+  else if (sort === "recent") q = q.order("last_visit_date", { ascending: !up, nullsFirst: false });
+  else if (sort === "visits") q = q.order("lifetime_visits", { ascending: !up, nullsFirst: false });
+  const { data, error } = await q.order("name", { ascending: sort === "best" ? true : up }).limit(limit);
   if (error) throw dataLoadError(error);
   let rows = (data ?? []) as DBPatient[];
   if (sort === "best" && t) rows = sortPatients(rows, "best", t);
