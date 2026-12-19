@@ -1,0 +1,27 @@
+-- Sheet sync, 19 Dec 2026 (owner YES "haan teeno krdo"), data only — already
+-- applied live via SQL; this file records what was done and how to undo it.
+-- Source: owner's DAILY SHEET (Responses).xlsx, (MASTER) PATIENT LIST.xlsx,
+-- master LIST 1T-a99.csv compared with the app (report:
+-- docs/data-check/Sheets_vs_App_19Dec2026.xlsx, not in git).
+--
+-- Fix 1: 111 patients that were in the app WITHOUT a card got their sheet
+--   card (same phone + first name; one card per patient). Skipped 3 loose
+--   pairs (B-25-24, B-26-06, B-82-52) and B-79-76 (3 candidates).
+--   Backup: qa_backup.sheet_fix1_20261219 (pid, card, old_*).
+-- Fix 3: three wrong cards from the 29 Oct bulk card fill:
+--   Prachi B-80-11 -> B-58-07B, Venktesh B-52-67 -> B-06-06B,
+--   Riya Agarwal B-70-08 -> B-70-08B; Laxmikant meena (no card) -> B-80-11;
+--   new patients EIRA ARUN on B-52-67 and PARVEEN on B-70-08.
+--   Backup: qa_backup.sheet_fix3_20261219.
+-- Fix 2: 499 patients from the sheets that were not in the app at all
+--   (385 MASTER, 114 DAILY SHEET only; 4 cards skipped, no name in sheet).
+--   All 501 new rows carry imported_batch = 'SHEET_SYNC_20261219' and a note.
+--   Dummy phone 1000000000 stored as ''.
+-- After: 12,939 active patients, 0 duplicate cards, 82 still without a card.
+--
+-- Undo:
+--   update public.patients set is_deleted = true where imported_batch = 'SHEET_SYNC_20261219';
+--   update public.patients p set card_series = b.old_series, card_register = b.old_register, card_number = b.old_number
+--     from qa_backup.sheet_fix1_20261219 b where p.id = b.pid;
+--   update public.patients p set card_series = b.card_series, card_register = b.card_register, card_number = b.card_number
+--     from qa_backup.sheet_fix3_20261219 b where p.id = b.id;
