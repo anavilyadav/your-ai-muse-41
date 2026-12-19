@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { DATA_EXPORTS_ENABLED } from "@/lib/exportPolicy";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Upload, Undo2, CheckCircle2, AlertTriangle, FileSpreadsheet, Download } from "lucide-react";
@@ -567,9 +568,11 @@ function VisitHistoryImportTab() {
             <div className="rounded-2xl bg-surface border border-border p-3.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Unmatched ki wajah (breakdown)</div>
+                {DATA_EXPORTS_ENABLED && (
                 <button onClick={downloadUnmatched} className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground text-[11px] font-bold px-3 py-1.5">
                   <Download className="h-3.5 w-3.5" /> Poori list CSV mein download karo
                 </button>
+                )}
               </div>
               {[
                 { key: "malformed" as const, label: "Mobile column sahi nahi map hui / khaali", count: preview.malformedMobile, samples: preview.malformedMobileSamples, hint: "Agar yeh count bada hai, toh upar 'Column mapping' mein Mobile field dobara check karo — shayad galat column map ho gaya." },

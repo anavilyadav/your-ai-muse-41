@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { DATA_EXPORTS_ENABLED } from "@/lib/exportPolicy";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -234,6 +235,7 @@ function ReportsPage() {
         </div>
       )}
 
+      {DATA_EXPORTS_ENABLED && (
       <button
         onClick={() => {
           if (!rows.length) { toast.error("Kuch data nahi hai export karne ko"); return; }
@@ -244,6 +246,7 @@ function ReportsPage() {
       >
         📤 Export Report (CSV)
       </button>
+      )}
       <button
         onClick={() => setShowCompare(true)}
         className="mt-2 w-full rounded-full bg-primary text-primary-foreground font-bold py-3 text-sm"

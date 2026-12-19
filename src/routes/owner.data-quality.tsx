@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { DATA_EXPORTS_ENABLED } from "@/lib/exportPolicy";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -125,7 +126,7 @@ function Section({
         <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-destructive/10 text-destructive text-[11px] font-bold px-2 py-1">
           {total}{total > count ? ` (${count} dikh rahe)` : ""}
         </span>
-        {onExport && (
+        {onExport && DATA_EXPORTS_ENABLED && (
           <button onClick={onExport} title="CSV mein download karo" className="shrink-0 h-7 w-7 grid place-items-center rounded-full bg-background border border-border text-primary">
             <Download className="h-3.5 w-3.5" />
           </button>

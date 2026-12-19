@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { DATA_EXPORTS_ENABLED } from "@/lib/exportPolicy";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, AlertTriangle } from "lucide-react";
@@ -155,7 +156,7 @@ function PatientsPage() {
             {label}
           </button>
         ))}
-        {(remote === "ONLINE" || remote === "COURIER") && (
+        {DATA_EXPORTS_ENABLED && (remote === "ONLINE" || remote === "COURIER") && (
           <button
             onClick={() => void copyNumbers(remote)}
             className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-primary"

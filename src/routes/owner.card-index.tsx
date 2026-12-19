@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { DATA_EXPORTS_ENABLED } from "@/lib/exportPolicy";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, ChevronLeft, Download } from "lucide-react";
@@ -212,12 +213,14 @@ function CardIndexPage() {
       <div className="text-[12px] text-muted-foreground px-1 mb-2">
         Card series select karo — phir register, phir patient. Har register me jo number gayab hain (entry nahi aayi) wo laal me dikhte hain.
       </div>
+      {DATA_EXPORTS_ENABLED && (
       <button
         onClick={downloadCsv}
         className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-bold text-primary"
       >
         <Download className="h-3.5 w-3.5" /> Saare registers ki gayab-number list (Excel/CSV)
       </button>
+      )}
       <ul className="space-y-2">
         {seriesList.map(({ series: s, count }) => (
           <li key={s}>
