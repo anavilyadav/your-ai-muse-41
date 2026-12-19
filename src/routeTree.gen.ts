@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppointmentsRouteImport } from './routes/appointments'
 import { Route as BackfillPaymentsRouteImport } from './routes/backfill-payments'
 import { Route as CallRouteImport } from './routes/call'
+import { Route as CardFillRouteImport } from './routes/card-fill'
 import { Route as ComplaintCallRouteImport } from './routes/complaint-call'
 import { Route as DeliveryRouteImport } from './routes/delivery'
 import { Route as FollowUpRouteImport } from './routes/follow-up'
@@ -84,6 +85,11 @@ const BackfillPaymentsRoute = BackfillPaymentsRouteImport.update({
 const CallRoute = CallRouteImport.update({
   id: '/call',
   path: '/call',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CardFillRoute = CardFillRouteImport.update({
+  id: '/card-fill',
+  path: '/card-fill',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComplaintCallRoute = ComplaintCallRouteImport.update({
@@ -352,6 +358,7 @@ export interface FileRoutesByFullPath {
   '/appointments': typeof AppointmentsRoute
   '/backfill-payments': typeof BackfillPaymentsRoute
   '/call': typeof CallRoute
+  '/card-fill': typeof CardFillRoute
   '/complaint-call': typeof ComplaintCallRoute
   '/delivery': typeof DeliveryRoute
   '/follow-up': typeof FollowUpRoute
@@ -410,6 +417,7 @@ export interface FileRoutesByTo {
   '/appointments': typeof AppointmentsRoute
   '/backfill-payments': typeof BackfillPaymentsRoute
   '/call': typeof CallRoute
+  '/card-fill': typeof CardFillRoute
   '/complaint-call': typeof ComplaintCallRoute
   '/delivery': typeof DeliveryRoute
   '/follow-up': typeof FollowUpRoute
@@ -469,6 +477,7 @@ export interface FileRoutesById {
   '/appointments': typeof AppointmentsRoute
   '/backfill-payments': typeof BackfillPaymentsRoute
   '/call': typeof CallRoute
+  '/card-fill': typeof CardFillRoute
   '/complaint-call': typeof ComplaintCallRoute
   '/delivery': typeof DeliveryRoute
   '/follow-up': typeof FollowUpRoute
@@ -529,6 +538,7 @@ export interface FileRouteTypes {
     | '/appointments'
     | '/backfill-payments'
     | '/call'
+    | '/card-fill'
     | '/complaint-call'
     | '/delivery'
     | '/follow-up'
@@ -587,6 +597,7 @@ export interface FileRouteTypes {
     | '/appointments'
     | '/backfill-payments'
     | '/call'
+    | '/card-fill'
     | '/complaint-call'
     | '/delivery'
     | '/follow-up'
@@ -645,6 +656,7 @@ export interface FileRouteTypes {
     | '/appointments'
     | '/backfill-payments'
     | '/call'
+    | '/card-fill'
     | '/complaint-call'
     | '/delivery'
     | '/follow-up'
@@ -704,6 +716,7 @@ export interface RootRouteChildren {
   AppointmentsRoute: typeof AppointmentsRoute
   BackfillPaymentsRoute: typeof BackfillPaymentsRoute
   CallRoute: typeof CallRoute
+  CardFillRoute: typeof CardFillRoute
   ComplaintCallRoute: typeof ComplaintCallRoute
   DeliveryRoute: typeof DeliveryRoute
   FollowUpRoute: typeof FollowUpRoute
@@ -786,6 +799,13 @@ declare module '@tanstack/react-router' {
       path: '/call'
       fullPath: '/call'
       preLoaderRoute: typeof CallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/card-fill': {
+      id: '/card-fill'
+      path: '/card-fill'
+      fullPath: '/card-fill'
+      preLoaderRoute: typeof CardFillRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/complaint-call': {
@@ -1160,6 +1180,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppointmentsRoute: AppointmentsRoute,
   BackfillPaymentsRoute: BackfillPaymentsRoute,
   CallRoute: CallRoute,
+  CardFillRoute: CardFillRoute,
   ComplaintCallRoute: ComplaintCallRoute,
   DeliveryRoute: DeliveryRoute,
   FollowUpRoute: FollowUpRoute,

@@ -44,6 +44,7 @@ export const RECEPTION_SCREENS: { key: string; label: string }[] = [
   // Register Upload (19 Dec 2026): OFF for every role by default (role
   // switches saved false); the Owner turns it ON per person.
   { key: "registerUpload", label: "Register Upload (purani files ki photo)" },
+  { key: "cardFill", label: "Card Number Bharo (bina card wale patient)" },
 ];
 
 // 04 Aug 2026 — Operational Manual Part 7B: Owner wanted the same

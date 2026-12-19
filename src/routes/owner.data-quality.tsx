@@ -212,6 +212,7 @@ function DataQualityPage() {
       </div>
 
       <p className="text-[11px] text-muted-foreground mb-2 px-0.5">
+        <Link to="/card-fill" className="block mb-1 font-bold text-primary underline">Bina card number wale patients → Card Number Bharo</Link>
         Surname (adhoora naam) ka check hata diya hai. 1T–5T cards me register nahi hota — wo theek maane jaate hain.
       </p>
 

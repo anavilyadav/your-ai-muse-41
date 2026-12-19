@@ -8220,6 +8220,23 @@ export async function fetchDocNamePreview(patientId: string, paperDate: string, 
   return { card, nextSeq: top + 1 };
 }
 
+// ---------- Card Number Bharo (19 Dec 2026) ----------
+// Patients with no card number at all (series or number empty). Data
+// Quality's "Adhoora card" check only flags half-filled cards, so these
+// were invisible (196 on 19 Dec, 99 of them registered in the app).
+export interface NoCardPatient { id: string; name: string; mobile: string | null; created_at: string; imported_batch: string | null }
+export async function fetchPatientsWithoutCard(): Promise<NoCardPatient[]> {
+  const { data, error } = await supabase
+    .from("patients")
+    .select("id, name, mobile, created_at, imported_batch")
+    .eq("is_deleted", false)
+    .or("card_series.is.null,card_number.is.null")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (error) throw dataLoadError(error);
+  return (data ?? []) as NoCardPatient[];
+}
+
 // ---------- Register Upload (19 Dec 2026, Dr. Yadav) ----------
 // Staff take one physical card register (e.g. B-82) and photograph every
 // patient's papers in card order. One row per card number 1..highest, with
