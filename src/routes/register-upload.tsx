@@ -2,13 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Camera, CheckCircle2, BookOpen, ShieldOff } from "lucide-react";
+import { Camera, CheckCircle2, BookOpen, ShieldOff, UserPlus, X } from "lucide-react";
 import { AuthGate, ErrorBlock } from "@/components/yhc/AuthGate";
 import { RoleShell } from "@/components/yhc/RoleShell";
 import { UploadDocumentModal } from "@/components/yhc/UploadDocumentModal";
 import { useAuth, useEffectiveRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { fetchRegisterForUpload, fetchStaff, fetchSettings, upsertSetting, deleteSetting, type RegisterUploadRow } from "@/lib/db";
+import { fetchRegisterForUpload, createPatientFromRegister, fetchStaff, fetchSettings, upsertSetting, deleteSetting, type RegisterUploadRow } from "@/lib/db";
 import { userPermKey, rolePermKey } from "@/lib/staffPermissions";
 
 // Register Upload (19 Dec 2026, Dr. Yadav): staff pick up one physical card
@@ -39,6 +39,7 @@ function RegisterUploadPage() {
   const [registerInput, setRegisterInput] = useState("");
   const [register, setRegister] = useState("");
   const [uploadFor, setUploadFor] = useState<RegisterUploadRow | null>(null);
+  const [addFor, setAddFor] = useState<string | null>(null); // card number with no patient
   const [onlyPending, setOnlyPending] = useState(false);
 
   const q = useQuery({
@@ -116,12 +117,17 @@ function RegisterUploadPage() {
                           {r.patient.nowCard && <div className="text-[11px] font-bold text-accent-foreground">Ab naya card: {r.patient.nowCard} — photo usi patient me judegi</div>}
                         </>
                       ) : (
-                        <div className="text-[12px] font-bold text-destructive">App me patient nahi — paper alag rakho</div>
+                        <div className="text-[12px] font-bold text-destructive">App me patient nahi — "Patient jodo" se banao</div>
                       )}
                       {r.patient && r.docs > 0 && (
                         <div className="text-[11px] font-bold text-success inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> {r.docs} photo{r.docs === 1 ? "" : "s"} chadh chuki</div>
                       )}
                     </div>
+                    {!r.patient && (
+                      <button onClick={() => setAddFor(r.number)} className="shrink-0 rounded-full border border-primary bg-background text-primary px-3 py-2 text-[12px] font-bold inline-flex items-center gap-1">
+                        <UserPlus className="h-3.5 w-3.5" /> Patient jodo
+                      </button>
+                    )}
                     {r.patient && (
                       <button onClick={() => setUploadFor(r)} className="shrink-0 rounded-full bg-accent text-accent-foreground px-3.5 py-2 text-[12px] font-bold inline-flex items-center gap-1">
                         <Camera className="h-3.5 w-3.5" /> {r.docs > 0 ? "Aur photo" : "Photo lo"}
@@ -139,6 +145,20 @@ function RegisterUploadPage() {
         <p className="mt-3 text-[12px] text-muted-foreground">
           Register uthao, upar series aur register number daalo, phir har patient ke aage "Photo lo" dabao. Camera seedha khulega: ek-ek paper ki photo lete jao, aakhir me tareekh aur type chun ke Upload. Photos phone ki gallery me save nahi hoti.
         </p>
+      )}
+
+      {addFor && (
+        <AddPatientModal
+          card={{ series, register, number: addFor }}
+          onClose={() => setAddFor(null)}
+          onCreated={(id, name) => {
+            const num = addFor;
+            setAddFor(null);
+            qc.invalidateQueries({ queryKey: ["register-upload", series, register] });
+            // straight to the camera for the new patient's papers
+            setUploadFor({ number: num, patient: { id, name }, docs: 0, lastDocAt: null });
+          }}
+        />
       )}
 
       {uploadFor?.patient && (
@@ -214,6 +234,44 @@ function OwnerAccessPanel() {
       <button disabled={busy !== null || withAccess.length === 0} onClick={closeAll} className="mt-2 w-full rounded-full bg-destructive text-destructive-foreground py-2 text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
         <ShieldOff className="h-4 w-4" /> Sabke liye band karo
       </button>
+    </div>
+  );
+}
+
+// "Patient jodo" for a register number that has no patient in the app.
+function AddPatientModal({ card, onClose, onCreated }: { card: { series: string; register: string; number: string }; onClose: () => void; onCreated: (id: string, name: string) => void }) {
+  const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [gender, setGender] = useState<"Male" | "Female" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const label = `${card.series}-${card.register}-${card.number}`;
+  const save = async () => {
+    setSaving(true);
+    const res = await createPatientFromRegister({ series: card.series, register: card.register, number: card.number, name, mobile, gender });
+    setSaving(false);
+    if (!res.success || !res.patientId) return toast.error(res.error ?? "Save nahi hua");
+    toast.success(`${label} pe ${name.trim()} jud gaye — ab paper ki photo lo`);
+    onCreated(res.patientId, name.trim());
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center" onClick={onClose}>
+      <div className="w-full max-w-[430px] bg-background rounded-t-3xl p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-extrabold text-primary text-lg">Patient jodo · {label}</h2>
+          <button onClick={onClose} aria-label="Band karo" className="h-8 w-8 grid place-items-center rounded-full bg-muted"><X className="h-4 w-4" /></button>
+        </div>
+        <p className="text-[12px] text-muted-foreground mb-3">Paper pe jo naam aur mobile likha hai wahi daalo. Visit nahi banegi — sirf purani file ke liye patient banega.</p>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Poora naam (zaroori)" className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm" />
+        <input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="numeric" placeholder="Mobile (10 ank)" className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm" />
+        <div className="mt-2 flex gap-1.5">
+          {(["Male", "Female"] as const).map((g) => (
+            <button key={g} type="button" onClick={() => setGender(g)} className={cn("flex-1 rounded-full border px-3 py-2 text-[12.5px] font-bold", gender === g ? "bg-primary text-primary-foreground border-primary" : "bg-surface border-border text-foreground")}>{g === "Male" ? "Purush" : "Mahila"}</button>
+          ))}
+        </div>
+        <button onClick={save} disabled={saving || !name.trim()} className="mt-3 w-full rounded-full bg-accent text-accent-foreground font-bold py-3 text-sm disabled:opacity-50">
+          {saving ? "Save ho raha hai…" : "Patient banao aur photo lo"}
+        </button>
+      </div>
     </div>
   );
 }

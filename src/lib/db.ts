@@ -8327,6 +8327,44 @@ export async function fetchRegisterForUpload(series: string, register: string): 
   return rows;
 }
 
+// Register Upload "Patient jodo" (19 Dec 2026, Dr. Yadav): a paper in the
+// register whose card number has no patient in the app. Creates just the
+// patient (no visit — it is an old file), on that exact card, marked
+// imported_batch REGISTER_UPLOAD so it is never counted as a new app
+// registration. Refuses a card that is already taken.
+export async function createPatientFromRegister(input: {
+  series: string; register: string; number: string;
+  name: string; mobile?: string | null; gender?: "Male" | "Female" | null;
+}): Promise<{ success: boolean; error: string | null; patientId: string | null }> {
+  const c = normalizeCardParts(input.series, input.register, input.number);
+  if (!c.series || !c.number || !c.register) return { success: false, error: "Card number poora nahi hai", patientId: null };
+  const name = input.name.trim();
+  if (!name) return { success: false, error: "Naam likho", patientId: null };
+  const mobile = (input.mobile ?? "").replace(/\D/g, "").slice(-10);
+  if (input.mobile && mobile.length !== 10) return { success: false, error: "Mobile 10 ank ka hona chahiye (ya khaali chhodo)", patientId: null };
+  if (await isDuplicateCardNumber(c.series, c.register, c.number)) {
+    return { success: false, error: `${c.series}-${c.register}-${c.number} pe pehle se patient hai — list refresh karo`, patientId: null };
+  }
+  const code = await nextPatientCode();
+  const { data, error } = await supabase
+    .from("patients")
+    .insert({
+      patient_code: code,
+      name,
+      mobile,
+      gender: input.gender ?? null,
+      card_series: c.series,
+      card_register: c.register,
+      card_number: c.number,
+      imported_batch: `REGISTER_UPLOAD_${today()}`,
+      lifetime_visits: 0,
+    })
+    .select("id")
+    .single();
+  if (error) return { success: false, error: error.message, patientId: null };
+  return { success: true, error: null, patientId: data.id as string };
+}
+
 export async function uploadPatientDocument(
   patientId: string,
   docType: DocType,
